@@ -122,14 +122,16 @@ class Handler(BaseHTTPRequestHandler):
                 syms = [urllib.parse.unquote(x).strip().upper() for x in q.get("s", "").split(",") if ":" in x]
                 return self._json({"items": mk.SPARKS.get_many(syms)})
             if head == "health":
+                # 503 with no stocks, so Render never reports an empty app as healthy.
                 return self._json({
                     "stocks": len(mk.BOARD.rows),
+                    "savedList": mk.BOARD.stale(),
                     "stocksUpdated": mk.BOARD.updated,
                     "stocksError": mk.BOARD.error,
                     "live": mk.HUB.connected,
                     "viewers": mk.HUB.viewers(),
                     "source": "TradingView",
-                })
+                }, 200 if mk.BOARD.rows else 503)
         self._json({"error": "Not found"}, 404)
 
     def _live(self, q: Dict[str, str]) -> None:

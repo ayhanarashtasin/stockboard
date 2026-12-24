@@ -9,6 +9,7 @@ Manages:
 
 from __future__ import annotations
 
+import gzip
 import json
 import pathlib
 import queue
@@ -21,10 +22,14 @@ import tv_client as tv
 
 ROOT = pathlib.Path(__file__).resolve().parent
 DATA_DIR = ROOT / "data"
+# Shipped with the app: used when TradingView refuses the stock-list request (it does on Render).
+# Renew it with: python update_seed.py
+SEED_FILE = ROOT / "seed" / "board.json.gz"
 
 BOARD_REFRESH_SEC = 180
 FX_REFRESH_SEC = 1800
 SPARK_TTL_SEC = 1800
+STALE_SEC = 1800
 
 SLIM_KEYS = (
     "tv", "rank", "sym", "name", "ex", "exName", "country", "cur", "logo", "sector",
@@ -98,15 +103,31 @@ class BoardStore:
         self._fx_updated: float = 0.0
 
     def restore(self) -> None:
-        try:
-            saved = json.loads(self._file.read_text("utf-8"))
-            rows = saved.get("rows") or []
-            if rows and "tv" in rows[0]:
-                self._apply_rows(rows, float(saved.get("updated") or 0.0), saved.get("fx") or {"USD": 1.0})
-                self.complete = True
-                log(f"board restored: {len(rows)} real stocks")
-        except (OSError, ValueError, KeyError):
-            pass
+        """Load the newest saved list: this machine's own cache or the one shipped with the app."""
+        best: Dict[str, Any] = {}
+        for path in (self._file, SEED_FILE):
+            try:
+                raw = path.read_bytes()
+                saved = json.loads(gzip.decompress(raw) if path.suffix == ".gz" else raw)
+                if saved["rows"][0]["tv"] and float(saved["updated"]) > best.get("updated", 0.0):
+                    best = saved
+            except (OSError, EOFError, ValueError, KeyError, IndexError, TypeError):
+                continue
+        if not best:
+            log("no saved stock list found")
+            return
+        rows = best["rows"]
+        if time.time() - best["updated"] > STALE_SEC:
+            # The saved session state is out of date; live ticks set the real one.
+            for r in rows:
+                if r.get("status") in ("open", "pre_market"):
+                    r["status"] = "closed"
+        self._apply_rows(rows, float(best["updated"]), best.get("fx") or {"USD": 1.0})
+        self.complete = True
+        log(f"board restored: {len(rows)} real stocks, saved {time.strftime('%Y-%m-%d %H:%M', time.gmtime(best['updated']))} UTC")
+
+    def stale(self) -> bool:
+        return time.time() - self.updated > STALE_SEC
 
     def _apply_rows(self, rows: List[Dict[str, Any]], updated: float, fx: Optional[Dict[str, float]] = None) -> None:
         by_tv: Dict[str, Dict[str, Any]] = {}
@@ -227,7 +248,7 @@ class BoardStore:
                 fails = 0
                 log(f"board refreshed: {len(self.rows)} real stocks")
                 # Keep top 80 US & global stocks continuously warm with true live WS quotes.
-                HUB.set_pinned([r["tv"] for r in self.rows[:80]])
+                HUB.set_pinned(pinned_symbols())
             except Exception as exc:
                 fails += 1
                 self.error = str(exc)
@@ -453,11 +474,32 @@ HUB = TVLiveHub()
 
 
 # --------------------------------------------------------------------------- High-level API helpers
+def pinned_symbols() -> List[str]:
+    """Indices plus the 80 largest stocks: always kept live, even with no viewers."""
+    return [t for t, _, _ in tv.INDICES] + [r["tv"] for r in BOARD.rows[:80]]
+
+
+def indices() -> List[Dict[str, Any]]:
+    """Index prices from the scanner, or from the live feed while the scanner is refusing us."""
+    if not BOARD.error:
+        try:
+            return CACHE.get("indices", 45, tv.fetch_indices)
+        except Exception as exc:
+            log(f"indices: using live feed ({exc})")
+    out = []
+    for t, label, short in tv.INDICES:
+        q = HUB.latest(t)
+        if q:
+            out.append({"tv": t, "name": label, "sym": short, "price": q["p"], "chg": q["c"],
+                        "chgAbs": q["ca"], "high": q["h"], "low": q["l"]})
+    return out
+
+
 def start_background() -> None:
     BOARD.restore()
     SPARKS.restore()
     if BOARD.rows:
-        HUB.set_pinned([r["tv"] for r in BOARD.rows[:80]])
+        HUB.set_pinned(pinned_symbols())
     threading.Thread(target=BOARD.run_forever, name="board", daemon=True).start()
     threading.Thread(target=SPARKS.warm_top, name="sparks", daemon=True).start()
 
@@ -503,7 +545,6 @@ def summary() -> Dict[str, Any]:
                 sb["down"] += 1
 
     mcap_chg = 100.0 * (total_mcap - mcap_prev) / mcap_prev if mcap_prev > 0 else 0.0
-    indices = CACHE.get("indices", 45, tv.fetch_indices)
     headlines = CACHE.get("news:market", 180, lambda: tv.fetch_news(None, limit=15))
 
     us_rows = [r for r in rows if r.get("isUs")]
@@ -521,7 +562,7 @@ def summary() -> Dict[str, Any]:
         "flat": flat,
         "breadth": breadth_score,
         "usStatus": us_status,
-        "indices": indices,
+        "indices": indices(),
         "news": headlines,
         "gainers": slim(liquid[::-1][:10]),
         "losers": slim(liquid[:10]),
@@ -536,7 +577,13 @@ def summary() -> Dict[str, Any]:
 def detail(ident: str) -> Dict[str, Any]:
     tv_sym = BOARD.resolve(ident)
     base = BOARD.by_tv.get(tv_sym)
-    fresh = CACHE.get(f"detail:{tv_sym}", 25, lambda: tv.fetch_symbol_detail(tv_sym))
+    fresh = None
+    if not base or not BOARD.error:
+        try:
+            fresh = CACHE.get(f"detail:{tv_sym}", 25, lambda: tv.fetch_symbol_detail(tv_sym))
+        except Exception:
+            if not base:
+                raise
     row = dict(base or {})
     if fresh:
         row.update(fresh)

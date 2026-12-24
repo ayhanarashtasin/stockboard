@@ -164,12 +164,21 @@ export async function api(path, signal) {
   return j;
 }
 
+// Tell people when the stock list is a saved copy; prices of the stocks on screen still update live.
+function savedNote(b) {
+  const old = Date.now() / 1000 - b.updated > 1800;
+  let e = $('#saved-note');
+  if (!old) return e?.remove();
+  if (!e) { e = document.createElement('p'); e.id = 'saved-note'; e.className = 'mute'; e.style.cssText = 'font-size:12px;text-align:center;margin:0;padding:8px 16px'; $('#main').before(e); }
+  e.textContent = `Stock list saved ${new Date(b.updated * 1000).toLocaleDateString('en-US', {month: 'short', day: 'numeric', year: 'numeric'})}. Prices on screen update live; market cap, volume and rankings may be older.`;
+}
 let boardCache = null;
 export async function board(force = false) {
   if (!force && boardCache && Date.now() - boardCache.at < 60000 && boardCache.complete) return boardCache;
   const b = await api('board');
   b.at = Date.now();
   setFx(b.fx);
+  savedNote(b);
   b.byTv = new Map(b.rows.map(r => [r.tv, r]));
   b.bySym = new Map();
   for (const r of b.rows) if (!b.bySym.has(r.sym)) b.bySym.set(r.sym, r);

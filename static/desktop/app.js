@@ -114,7 +114,7 @@ async function bar() {
   if (document.hidden) return;
   try {
     const h = await api('health'), on = $('#live-dot')?.classList.contains('on');
-    $('#bar').innerHTML = `<span>Stocks <b>${h.stocks.toLocaleString('en-US')}</b></span><span>Extended hours <b>Pre &amp; After-hours ON</b></span><span class="end"><i class="dot ${on ? 'on' : ''}" id="live-dot"></i>Live prices</span><span>List updated ${new Date(h.stocksUpdated * 1000).toLocaleTimeString('en-US', {hour: '2-digit', minute: '2-digit'})}</span><span>Real exchanges via TradingView.</span>`;
+    $('#bar').innerHTML = `<span>Stocks <b>${h.stocks.toLocaleString('en-US')}</b></span><span>Extended hours <b>Pre &amp; After-hours ON</b></span><span class="end"><i class="dot ${on ? 'on' : ''}" id="live-dot"></i>Live prices</span><span>List updated ${new Date(h.stocksUpdated * 1000).toLocaleString('en-US', {...(h.savedList && {month: 'short', day: 'numeric'}), hour: '2-digit', minute: '2-digit'})}</span><span>Real exchanges via TradingView.</span>`;
   } catch {}
 }
 bar(); setInterval(bar, 60000);
