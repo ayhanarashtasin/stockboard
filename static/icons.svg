@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg"><defs><style>symbol *{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}</style></defs>
+<symbol id="star" viewBox="0 0 24 24"><path style="fill:var(--star,none)" d="M12 3.500l2.700 5.500 6 .9-4.350 4.200 1.050 6L12 17.250 6.600 20.100l1.050-6L3.300 9.900l6-.9z"/></symbol>
+<symbol id="search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.500"/><path d="M20 20l-4.300-4.300"/></symbol>
+<symbol id="theme" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.500"/><path style="fill:currentColor" d="M12 3.500a8.500 8.500 0 010 17z"/></symbol>
+<symbol id="x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+<symbol id="copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4V4h11v1"/></symbol>
+<symbol id="play" viewBox="0 0 24 24"><path d="M8 5.500l10 6.500-10 6.500z"/></symbol>
+<symbol id="moon" viewBox="0 0 24 24"><path d="M19.500 14.500A8 8 0 019.500 4.500a8 8 0 1010 10z"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 4v12M7 11.500l5 5 5-5M5 20h14"/></symbol>
+<symbol id="line" viewBox="0 0 24 24"><path d="M4 4v16h16M8 14l3.500-4 3 2.500L20 7"/></symbol>
+<symbol id="candle" viewBox="0 0 24 24"><path d="M8 4v3M8 16v4M16 3v4M16 14v5"/><rect x="5.500" y="7" width="5" height="9"/><rect x="13.500" y="7" width="5" height="7"/></symbol>
+<symbol id="ext" viewBox="0 0 24 24"><path d="M9 5H5v14h14v-4M13 4h7v7M20 4l-9 9"/></symbol>
+<symbol id="menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+</svg>
