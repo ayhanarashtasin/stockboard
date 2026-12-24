@@ -82,7 +82,13 @@ class Handler(BaseHTTPRequestHandler):
         target = (STATIC / path.lstrip("/")).resolve()
         if target.is_relative_to(STATIC) and target.is_file():
             ctype = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-            cache = "public, max-age=604800" if "vendor" in target.parts else "no-cache"
+            if "vendor" in target.parts:
+                cache = "public, max-age=604800"
+            elif target.name == "icons.svg":
+                # Safari re-requests the sprite for every new icon; without this, icons show up blank while it loads.
+                cache = "public, max-age=3600"
+            else:
+                cache = "no-cache"
             self._send(target.read_bytes(), ctype, cache=cache)
         elif "." in path.rsplit("/", 1)[-1] and not path.startswith("/stocks/"):
             self._send(b"Not found", "text/plain", 404)

@@ -15,7 +15,8 @@ h1,h2,h3,p{margin:0}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .skip{position:absolute;left:8px;top:-60px;background:var(--btn);color:#fff;padding:8px 14px;border-radius:8px;z-index:20}.skip:focus{top:8px}
-.i{width:18px;height:18px;flex:none}.mute{color:var(--mute)}.up{color:var(--up)}.down{color:var(--down)}.num{text-align:right}
+/* Icon paint lives here, not in icons.svg: iOS Safari ignores a <style> inside an external <use> sprite. */
+.i{width:18px;height:18px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.mute{color:var(--mute)}.up{color:var(--up)}.down{color:var(--down)}.num{text-align:right}
 main{outline:0;min-height:70vh}.wrap{padding:0 16px;max-width:1720px;margin:auto}
 .top{display:flex;align-items:center;gap:20px;height:64px;padding:0 16px;border-bottom:1px solid var(--line);background:var(--bg)}
 .brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:19px;letter-spacing:-.02em}

@@ -87,6 +87,7 @@
 }
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--text);font:500 14px/1.4 Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-variant-numeric:tabular-nums;overscroll-behavior-y:contain}
 body{min-height:100dvh;padding-bottom:calc(62px + var(--safe-b));overflow-x:clip}
 a{color:inherit;text-decoration:none}
@@ -95,7 +96,8 @@ button{cursor:pointer;border:0;background:none;padding:0}
 h1,h2,h3,p{margin:0}
 :focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.i{width:20px;height:20px;flex:none;display:inline-block;vertical-align:middle}
+/* Icon paint lives here, not in icons.svg: iOS Safari ignores a <style> inside an external <use> sprite. */
+.i{width:20px;height:20px;flex:none;display:inline-block;vertical-align:middle;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .up{color:var(--up)}.down{color:var(--down)}.mute{color:var(--mute)}
 .container{width:100%;max-width:1040px;margin:0 auto}
 
@@ -127,7 +129,7 @@ h1,h2,h3,p{margin:0}
 
 /* Bottom Navigation Bar (exact CMC mobile 5-tab bar) */
 .tabbar{position:fixed;inset:auto 0 0;z-index:25;background:var(--bg);border-top:1px solid var(--line);padding:6px 4px calc(6px + var(--safe-b));display:grid;grid-template-columns:repeat(5,1fr)}
-.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--faint);font-size:10.5px;font-weight:600;padding:2px 0;min-height:44px}
+.tabbar a{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--mute);font-size:10.5px;font-weight:600;padding:2px 0;min-height:44px}
 .tabbar a .i{width:22px;height:22px}
 .tabbar a[aria-current="page"]{color:var(--blue)}
 
@@ -323,7 +325,9 @@ h1,h2,h3,p{margin:0}
 .search-bar-wrap{padding:10px 16px 8px;position:sticky;top:0;z-index:15;background:var(--bg)}
 .search-input-box{display:flex;align-items:center;gap:10px;height:44px;padding:0 14px;border-radius:22px;background:var(--pill);border:1px solid var(--line)}
 .search-input-box .i{color:var(--blue);width:19px;height:19px}
-.search-input-box input{flex:1;border:0;background:none;outline:0;font-size:15px;min-width:0}
+/* Inputs stay at 16px or more: iOS Safari zooms the page when a smaller one gets focus. */
+.search-input-box input{flex:1;border:0;background:none;outline:0;font-size:16px;min-width:0;-webkit-appearance:none;appearance:none}
+.search-input-box input::-webkit-search-cancel-button{display:none}
 .search-card{margin:6px 16px 20px;background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;box-shadow:var(--shadow)}
 .search-card-head{display:grid;grid-template-columns:1fr auto 78px;padding:10px 14px;font-size:11.5px;font-weight:600;color:var(--mute);border-bottom:1px solid var(--line)}
 .search-row{display:grid;grid-template-columns:minmax(0,1fr) auto 78px;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid var(--line)}
@@ -352,7 +356,7 @@ h1,h2,h3,p{margin:0}
 .tool-card span{font-size:12px;color:var(--mute)}
 .field{display:grid;gap:6px;margin-bottom:12px}
 .field label{font-size:12px;font-weight:600;color:var(--mute)}
-.input{width:100%;height:44px;border-radius:10px;border:1px solid var(--line2);background:var(--card);padding:0 12px;font-size:15px;outline:0}
+.input{width:100%;height:44px;border-radius:10px;border:1px solid var(--line2);background:var(--card);padding:0 12px;font-size:16px;outline:0}
 .input:focus{border-color:var(--blue)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .chip{display:inline-flex;align-items:center;gap:6px;background:var(--pill);border-radius:20px;padding:5px 8px 5px 12px;font-size:13px;font-weight:600}
@@ -361,8 +365,8 @@ h1,h2,h3,p{margin:0}
 /* Bottom Sheet & Full Filter Sheet (exact CMC modal sheets) */
 .backdrop{position:fixed;inset:0;z-index:40;background:var(--scrim);opacity:0;transition:opacity .2s}
 .backdrop.open{opacity:1}
-.sheet{position:fixed;inset:auto 0 0;z-index:45;background:var(--card);border-radius:20px 20px 0 0;box-shadow:var(--sheet-shadow);max-height:88dvh;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .22s cubic-bezier(.2,.8,.2,1);padding-bottom:calc(12px + var(--safe-b))}
-.sheet.open{transform:translateY(0)}
+.sheet{position:fixed;inset:auto 0 0;z-index:45;background:var(--card);border-radius:20px 20px 0 0;max-height:88dvh;display:flex;flex-direction:column;transform:translateY(100%);transition:transform .22s cubic-bezier(.2,.8,.2,1);padding-bottom:calc(12px + var(--safe-b))}
+.sheet.open{transform:translateY(0);box-shadow:var(--sheet-shadow)}
 .sheet.full{inset:0;border-radius:0;max-height:100dvh}
 .sheet-handle{padding:10px 0 6px;display:flex;justify-content:center;flex:none}
 .sheet-handle span{width:38px;height:4px;border-radius:99px;background:var(--line2)}
