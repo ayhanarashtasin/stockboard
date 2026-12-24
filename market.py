@@ -1,8 +1,10 @@
-"""Market data layer for StockBoard.
+"""Market data layer for StockBoard (100% TradingView real stocks).
 
-Uses the client in stocks_client.py and adds what a
-shared team site needs: a full-market snapshot (so sorting and filtering cover every
-stock), strict stock checks for tokens, and one upstream price socket for everybody.
+Manages:
+  - Global + US real-stock snapshot (cached on disk for instant restarts)
+  - FX rates, major stock indices, and TradingView live news
+  - Extended-hours chart & batch sparkline cache
+  - Shared TradingView WebSocket hub pushing live regular + pre/post-market ticks
 """
 
 from __future__ import annotations
@@ -10,33 +12,36 @@ from __future__ import annotations
 import json
 import pathlib
 import queue
-import socket
 import threading
 import time
 from collections import OrderedDict
-from typing import Any, Callable, Dict, List, Optional, Set, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
+
+import tv_client as tv
 
 ROOT = pathlib.Path(__file__).resolve().parent
-import stocks_client as sc
-
 DATA_DIR = ROOT / "data"
-STOCK = sc.ASSET_TYPE_STOCK
 
 BOARD_REFRESH_SEC = 180
-TOKENS_REFRESH_SEC = 600
-INDEX_REFRESH_SEC = 6 * 3600
-PAGE_PAUSE_SEC = 0.4
+FX_REFRESH_SEC = 1800
+SPARK_TTL_SEC = 1800
+
+SLIM_KEYS = (
+    "tv", "rank", "sym", "name", "ex", "exName", "country", "cur", "logo", "sector",
+    "price", "chg", "chgAbs", "regPrice", "regChg", "extPrice", "extChg", "status",
+    "chg1h", "chg7d", "chg30d", "chg90d", "chg1y", "chgYtd", "mcap", "vol", "isUs",
+)
 
 
 def log(msg: str) -> None:
     print(time.strftime("%H:%M:%S"), msg, flush=True)
 
 
-# --------------------------------------------------------------------------- cache
+# --------------------------------------------------------------------------- TTL Cache
 class Cache:
-    """TTL cache: one upstream call per key at a time, old value served if upstream fails."""
+    """Thread-safe TTL cache with per-key deduplication and stale fallback."""
 
-    def __init__(self, max_items: int = 800) -> None:
+    def __init__(self, max_items: int = 1200) -> None:
         self._lock = threading.Lock()
         self._items: "OrderedDict[str, Tuple[float, Any]]" = OrderedDict()
         self._key_locks: Dict[str, threading.Lock] = {}
@@ -60,8 +65,8 @@ class Cache:
                 raise
             except Exception:
                 if hit:
-                    with self._lock:  # brief back-off before asking upstream again
-                        self._items[key] = (time.monotonic() + 15, hit[1])
+                    with self._lock:
+                        self._items[key] = (time.monotonic() + 20, hit[1])
                     return hit[1]
                 raise
             with self._lock:
@@ -76,95 +81,142 @@ class Cache:
 CACHE = Cache()
 
 
-# --------------------------------------------------------------------------- snapshots
-def _slim_stock(s: Dict[str, Any], exchange: Optional[str]) -> Dict[str, Any]:
-    return {
-        "id": s["rwaId"],
-        "iid": s.get("rwaIntId"),
-        "rank": s.get("rank"),
-        "name": s.get("name"),
-        "slug": s.get("slug"),
-        "sym": s.get("symbol"),
-        "ex": exchange,
-        "price": s.get("assetPrice"),
-        "chg": s.get("assetPriceChangePercent"),
-        "chg1h": s.get("assetPriceChangePercent1h"),
-        "chg7d": s.get("assetPriceChangePercent7d"),
-        "mcap": s.get("assetMarketCap"),
-        "vol": s.get("assetVolume24h"),
-        "tprice": s.get("tokenizedPrice"),
-        "tmcap": s.get("tokenizedMarketCap"),
-        "tvol": s.get("tokenizedVolume24h"),
-        "spread": s.get("arbitrageSpreadPercent"),
-        "status": s.get("marketStatus"),
-        "tokens": len(s.get("tokenList") or []),
-    }
+# --------------------------------------------------------------------------- Board Snapshot
+class BoardStore:
+    """Holds all tracked global & US real stocks with live WS overlay."""
 
-
-def is_stock_id(rwa_id: Any) -> bool:
-    return bool(rwa_id) and str(rwa_id) in sc._STOCK_BY_ID
-
-
-def _slim_token(t: Dict[str, Any]) -> Dict[str, Any]:
-    q = (t.get("quotes") or [{}])[0]
-    platform = t.get("platform") or {}
-    under = sc._STOCK_BY_ID.get(str(t.get("underlyingRwaId"))) or {}
-    return {
-        "id": t.get("id"),
-        "name": t.get("name"),
-        "sym": t.get("symbol"),
-        "rank": t.get("cmcRank"),
-        "issuer": t.get("issuer"),
-        "issuerId": t.get("issuerId"),
-        "chain": platform.get("name"),
-        "chainId": platform.get("id"),
-        "address": platform.get("token_address"),
-        "slug": under.get("slug"),
-        "stock": under.get("symbol"),
-        "stockId": t.get("underlyingRwaId"),
-        "price": q.get("price"),
-        "chg1h": q.get("percentChange1h"),
-        "chg": q.get("percentChange24h"),
-        "chg7d": q.get("percentChange7d"),
-        "mcap": q.get("marketCap"),
-        "vol": q.get("volume24h"),
-        "volChg": q.get("volumePercentChange"),
-        "pairs": t.get("marketPairCount"),
-    }
-
-
-class Snapshot:
-    """Rows refreshed in the background and saved to disk so a restart is instant."""
-
-    def __init__(self, name: str, every: float, load: Callable[[Callable[[List[dict]], None]], List[dict]]) -> None:
-        self.name, self.every, self._load = name, every, load
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
         self.rows: List[Dict[str, Any]] = []
+        self.by_tv: Dict[str, Dict[str, Any]] = {}
+        self.by_sym: Dict[str, Dict[str, Any]] = {}
+        self.fx: Dict[str, float] = {"USD": 1.0}
         self.updated: float = 0.0
         self.complete = False
         self.error: Optional[str] = None
-        self._file = DATA_DIR / f"{name}.json"
+        self._file = DATA_DIR / "tv_board.json"
+        self._fx_updated: float = 0.0
 
     def restore(self) -> None:
         try:
             saved = json.loads(self._file.read_text("utf-8"))
-            self.rows, self.updated, self.complete = saved["rows"], saved["updated"], True
+            rows = saved.get("rows") or []
+            if rows and "tv" in rows[0]:
+                self._apply_rows(rows, float(saved.get("updated") or 0.0), saved.get("fx") or {"USD": 1.0})
+                self.complete = True
+                log(f"board restored: {len(rows)} real stocks")
         except (OSError, ValueError, KeyError):
             pass
 
-    def _partial(self, rows: List[dict]) -> None:
-        if not self.complete:  # first ever load: show rows as they arrive
-            self.rows, self.updated = list(rows), time.time()
+    def _apply_rows(self, rows: List[Dict[str, Any]], updated: float, fx: Optional[Dict[str, float]] = None) -> None:
+        by_tv: Dict[str, Dict[str, Any]] = {}
+        by_sym: Dict[str, Dict[str, Any]] = {}
+        for r in rows:
+            by_tv[r["tv"]] = r
+            # Prefer highest market-cap (lowest rank) when resolving a bare ticker like AAPL.
+            sym_u = r["sym"].upper()
+            if sym_u not in by_sym:
+                by_sym[sym_u] = r
+        with self._lock:
+            self.rows = rows
+            self.by_tv = by_tv
+            self.by_sym = by_sym
+            self.updated = updated
+            if fx:
+                self.fx = fx
+
+    def slim_rows(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            rows = list(self.rows)
+        return [{k: r.get(k) for k in SLIM_KEYS} for r in rows]
+
+    def resolve(self, ident: str) -> str:
+        """Resolve `NASDAQ:AAPL`, `AAPL`, or lowercase variant to canonical `EXCHANGE:SYMBOL`."""
+        raw = ident.strip().upper()
+        if not raw:
+            raise ValueError("Missing stock symbol")
+        with self._lock:
+            if raw in self.by_tv:
+                return raw
+            if ":" in raw:
+                ex = raw.split(":", 1)[0]
+                if ex in tv.BLOCKED_EXCHANGES:
+                    raise ValueError("Crypto and OTC venues are not supported.")
+                return raw
+            hit = self.by_sym.get(raw)
+            if hit:
+                return hit["tv"]
+        # Fallback: ask TradingView directly for the primary listing of this ticker.
+        matches = tv.search_remote(raw, limit=8)
+        for m in matches:
+            if m["sym"].upper() == raw:
+                return m["tv"]
+        if matches:
+            return matches[0]["tv"]
+        raise ValueError(f"Stock not found: {ident}")
+
+    def apply_live_tick(self, tv_sym: str, tick: Dict[str, Any]) -> None:
+        with self._lock:
+            r = self.by_tv.get(tv_sym)
+            if not r:
+                return
+            if tick.get("p") is not None:
+                r["price"] = tick["p"]
+            if tick.get("c") is not None:
+                r["chg"] = tick["c"]
+            if tick.get("ca") is not None:
+                r["chgAbs"] = tick["ca"]
+            if tick.get("rp") is not None:
+                r["regPrice"] = tick["rp"]
+            if tick.get("rc") is not None:
+                r["regChg"] = tick["rc"]
+            r["extPrice"] = tick.get("ep")
+            r["extChg"] = tick.get("ec")
+            if tick.get("st"):
+                r["status"] = tick["st"]
+            if tick.get("h") is not None:
+                r["high"] = tick["h"]
+            if tick.get("l") is not None:
+                r["low"] = tick["l"]
+            if tick.get("o") is not None:
+                r["open"] = tick["o"]
 
     def refresh(self) -> None:
-        rows = self._load(self._partial)
+        rows = tv.fetch_board()
         if not rows:
-            raise RuntimeError("upstream returned no rows")
-        if self.complete and len(rows) < 0.8 * len(self.rows):
-            raise RuntimeError(f"only {len(rows)} of about {len(self.rows)} rows came back")
-        self.rows, self.updated, self.complete, self.error = rows, time.time(), True, None
+            raise RuntimeError("TradingView returned no stock rows")
+        if self.complete and len(rows) < 0.7 * len(self.rows):
+            raise RuntimeError(f"only {len(rows)} of ~{len(self.rows)} stocks came back")
+        fx = self.fx
+        if time.time() - self._fx_updated > FX_REFRESH_SEC or len(fx) <= 1:
+            try:
+                fx = tv.fetch_fx_rates()
+                self._fx_updated = time.time()
+            except Exception as exc:
+                log(f"fx refresh failed ({exc})")
+        # Overlay latest live WebSocket ticks so scanner delay never overwrites newer real-time ticks.
+        for r in rows:
+            live_t = HUB.latest(r["tv"])
+            if live_t:
+                r["price"] = live_t.get("p", r["price"])
+                if live_t.get("c") is not None:
+                    r["chg"] = live_t["c"]
+                if live_t.get("rp") is not None:
+                    r["regPrice"] = live_t["rp"]
+                if live_t.get("rc") is not None:
+                    r["regChg"] = live_t["rc"]
+                r["extPrice"] = live_t.get("ep")
+                r["extChg"] = live_t.get("ec")
+                if live_t.get("st"):
+                    r["status"] = live_t["st"]
+
+        now = time.time()
+        self._apply_rows(rows, now, fx)
+        self.complete = True
+        self.error = None
         DATA_DIR.mkdir(exist_ok=True)
         tmp = self._file.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"rows": rows, "updated": self.updated}, separators=(",", ":")), "utf-8")
+        tmp.write_text(json.dumps({"rows": rows, "updated": now, "fx": fx}, separators=(",", ":")), "utf-8")
         tmp.replace(self._file)
 
     def run_forever(self) -> None:
@@ -173,301 +225,137 @@ class Snapshot:
             try:
                 self.refresh()
                 fails = 0
-                log(f"{self.name}: {len(self.rows)} rows")
-            except Exception as exc:  # keep the previous rows, retry with back-off
+                log(f"board refreshed: {len(self.rows)} real stocks")
+                # Keep top 80 US & global stocks continuously warm with true live WS quotes.
+                HUB.set_pinned([r["tv"] for r in self.rows[:80]])
+            except Exception as exc:
                 fails += 1
                 self.error = str(exc)
-                log(f"{self.name}: refresh failed ({exc})")
-            time.sleep(self.every if not fails else min(20 * 2**fails, 900))
+                log(f"board refresh failed ({exc})")
+            time.sleep(BOARD_REFRESH_SEC if not fails else min(15 * 2**fails, 600))
 
 
-def _load_board(partial: Callable[[List[dict]], None]) -> List[dict]:
-    sc._load_rwa_index()
-    rows: Dict[str, dict] = {}
-    start, size, total = 1, 500, None
-    # Upstream cuts pages by overall rank before removing non-stocks, so pages can be
-    # short. Walk by rank and stop once every stock is in, or after the end is empty.
-    empty = 0
-    while empty < 2 and start < 30000:
-        page = sc.get_stocks_list(start=start, limit=size)
-        total = total or int(page.get("totalCount") or 0)
-        items = page["rwaList"]
-        empty = 0 if items else empty + 1
-        for s in items:
-            exchange = (sc._STOCK_BY_ID.get(s["rwaId"]) or {}).get("exchangeName")
-            rows[s["rwaId"]] = _slim_stock(s, exchange)
-        partial(list(rows.values()))
-        if total and len(rows) >= total:
-            break
-        start += size
-        time.sleep(PAGE_PAUSE_SEC)
-    ordered = sorted(rows.values(), key=lambda r: r["rank"] or 10**9)
-    for n, r in enumerate(ordered, 1):  # upstream ranks include gold and funds; number stocks only
-        r["rank"] = n
-    return ordered
+BOARD = BoardStore()
 
 
-def _load_tokens(partial: Callable[[List[dict]], None]) -> List[dict]:
-    sc._load_rwa_index()
-    rows: Dict[Any, dict] = {}
-    start, size = 1, 200
-    while True:
-        # No `aux` here: naming aux fields makes upstream drop platform and tags.
-        data = sc._get_json(
-            f"{sc._API}/data-api/v3/rwa/list/allTokens",
-            {"start": start, "limit": size, "tagSlugs": "tokenized-stock", "convert": "USD"},
-        )["data"]
-        items = data.get("cryptoCurrencyList") or []
-        for t in items:
-            # A token counts only if the asset behind it is listed as a stock.
-            if is_stock_id(t.get("underlyingRwaId")):
-                rows[t["id"]] = _slim_token(t)
-        partial(list(rows.values()))
-        start += size
-        if not items or start > int(data.get("totalCount") or 0):
-            break
-        time.sleep(PAGE_PAUSE_SEC)
-    return sorted(rows.values(), key=lambda r: -(r["mcap"] or 0))
-
-
-BOARD = Snapshot("board", BOARD_REFRESH_SEC, _load_board)
-TOKENS = Snapshot("tokens", TOKENS_REFRESH_SEC, _load_tokens)
-
-
-def _refresh_index_forever() -> None:
-    while True:
-        time.sleep(INDEX_REFRESH_SEC)
-        try:
-            sc._load_rwa_index(force_refresh=True)
-        except Exception as exc:
-            log(f"stock index refresh failed ({exc})")
-
-
-def start_background() -> None:
-    for snap in (BOARD, TOKENS):
-        snap.restore()
-        threading.Thread(target=snap.run_forever, name=snap.name, daemon=True).start()
-    threading.Thread(target=_refresh_index_forever, name="index", daemon=True).start()
-
-
-# --------------------------------------------------------------------------- summaries
-def _shares(rows: List[dict], key: str, top: int = 5) -> List[dict]:
-    totals: Dict[str, float] = {}
-    for r in rows:
-        totals[r.get(key) or "Unknown"] = totals.get(r.get(key) or "Unknown", 0) + (r["mcap"] or 0)
-    total = sum(totals.values())
-    if not total:
-        return []
-    ranked = sorted(totals.items(), key=lambda kv: -kv[1])
-    out = [{"name": n, "value": v, "pct": 100 * v / total} for n, v in ranked[:top]]
-    rest = sum(v for _, v in ranked[top:])
-    if rest:
-        out.append({"name": "Others", "value": rest, "pct": 100 * rest / total})
-    return out
-
-
-def _change(rows: List[dict], value: str, pct: str) -> Optional[float]:
-    """Change of a total, rebuilt from each row's own percentage change."""
-    now = before = 0.0
-    for r in rows:
-        v, p = r.get(value), r.get(pct)
-        if v and p is not None and p > -100:
-            now += v
-            before += v / (1 + p / 100)
-    return 100 * (now - before) / before if before else None
-
-
-def summary() -> Dict[str, Any]:
-    stocks, tokens = BOARD.rows, TOKENS.rows
-    moves = [s["chg"] for s in stocks if s["chg"] is not None]
-    # Small, thinly traded names swing wildly and would fill the movers list.
-    liquid = [s for s in stocks if s["chg"] is not None and (s["mcap"] or 0) >= 2e9 and (s["vol"] or 0) >= 5e6]
-    liquid.sort(key=lambda s: s["chg"])
-    return {
-        "stocks": len(stocks),
-        "up": sum(m > 0 for m in moves),
-        "down": sum(m < 0 for m in moves),
-        "flat": sum(m == 0 for m in moves),
-        "status": stocks[0]["status"] if stocks else None,
-        "tokenCount": len(tokens),
-        "tokenMcap": sum(t["mcap"] or 0 for t in tokens),
-        "tokenMcapChg": _change(tokens, "mcap", "chg"),
-        "tokenVol": sum(t["vol"] or 0 for t in tokens),
-        "tokenVolChg": _change(tokens, "vol", "volChg"),
-        "issuers": _shares(tokens, "issuer"),
-        "chains": _shares(tokens, "chain"),
-        "gainers": liquid[::-1][:5],
-        "losers": liquid[:5],
-        "updated": BOARD.updated,
-        "complete": BOARD.complete,
-        "tokensComplete": TOKENS.complete,
-    }
-
-
-# --------------------------------------------------------------------------- one stock
-def detail(ident: str) -> Dict[str, Any]:
-    slug = sc.resolve_stock(ident)["slug"]
-    d = CACHE.get(f"detail:{slug}", 20, lambda: sc.get_stock_detail(slug))
-    try:
-        sess = CACHE.get(f"sess:{slug}", 120, lambda: sc.get_stock_sessions(slug))
-    except Exception:
-        sess = None
-    rank = next((r["rank"] for r in BOARD.rows if r["id"] == d.get("rwaId")), None) if BOARD.complete else None
-    return {"detail": {**d, "rank": rank}, "sessions": sess}
-
-
-def chart(ident: str, range_: str) -> Dict[str, Any]:
-    slug = sc.resolve_stock(ident)["slug"]
-    if range_ not in sc.CHART_RANGE_INTERVALS:
-        raise ValueError("range must be one of " + ", ".join(sc.CHART_RANGE_INTERVALS))
-    ttl = {"1D": 45, "7D": 120, "1M": 300}.get(range_, 1800)
-    data = CACHE.get(f"chart:{slug}:{range_}", ttl, lambda: sc.get_stock_chart(slug, range_=range_))
-
-    def series(name: str) -> List[list]:
-        out: List[list] = []
-        for p in data.get("points") or []:
-            v = p.get(name)  # overnight points have tokens only, old points assets only
-            if v and v[0] is not None:
-                t = int(p["s"]) // 1000
-                if not out or t > out[-1][0]:
-                    out.append([t, v[0], v[1] if len(v) > 1 else None])
-        return out
-
-    return {"stock": series("assets"), "token": series("tokens")}
-
-
-CANDLE_DAYS = {"15m": 10, "1h": 45, "4h": 180, "1d": 1100, "7d": 3650}
-
-
-def candles(ident: str, interval: str) -> List[list]:
-    slug = sc.resolve_stock(ident)["slug"]
-    if interval not in CANDLE_DAYS:
-        raise ValueError("interval must be one of " + ", ".join(CANDLE_DAYS))
-    data = CACHE.get(
-        f"ohlcv:{slug}:{interval}", 60 if interval == "15m" else 300,
-        lambda: sc.get_stock_ohlcv(slug, interval=interval, days=CANDLE_DAYS[interval]),
-    )
-    from datetime import datetime
-    out: List[list] = []
-    for q in data.get("quotes") or []:
-        if None in (q.get("open"), q.get("high"), q.get("low"), q.get("close")):
-            continue
-        t = int(datetime.fromisoformat(q["timestamp"].replace("Z", "+00:00")).timestamp())
-        if not out or t > out[-1][0]:
-            out.append([t, q["open"], q["high"], q["low"], q["close"], q.get("volume")])
-    return out
-
-
-def markets(ident: str, category: str, center: str) -> Dict[str, Any]:
-    slug = sc.resolve_stock(ident)["slug"]
-    if category not in ("spot", "perpetual", "futures") or center not in ("all", "cex", "dex"):
-        raise ValueError("unknown market filter")
-    return CACHE.get(
-        f"mkts:{slug}:{category}:{center}", 60,
-        lambda: sc.get_stock_tokenized_markets(slug, limit=100, category=category, center_type=center),
-    )
-
-
-def brokers(ident: str) -> Dict[str, Any]:
-    slug = sc.resolve_stock(ident)["slug"]
-    return CACHE.get(f"brokers:{slug}", 600, lambda: sc.get_stock_tradfi_markets(slug))
-
-
-def tokens_of(ident: str, backing: int) -> Dict[str, Any]:
-    slug = sc.resolve_stock(ident)["slug"]
-    return CACHE.get(f"toks:{slug}:{backing}", 90, lambda: sc.get_stock_tokens(slug, cr_type=backing, page_size=50))
-
-
-def social(ident: str) -> Dict[str, Any]:
-    rec = sc.resolve_stock(ident)
-    slug, rid = rec["slug"], rec["id"]
-    out: Dict[str, Any] = {"sentiment": None, "posts": []}
-    try:
-        s = CACHE.get(f"sent:{slug}", 300, lambda: sc.get_stock_sentiment(slug))
-        out["sentiment"] = (s.get("detail") or [None])[0]
-    except Exception as exc:
-        log(f"sentiment {slug}: {exc}")
-    try:
-        data = CACHE.get(f"posts:{slug}", 180, lambda: sc.get_stock_social_posts(slug))
-    except Exception as exc:
-        log(f"posts {slug}: {exc}")
-        out["error"] = "The community feed did not load."
-        return out
-    for p in data.get("list") or []:
-        # Upstream pads the feed with unrelated coin posts. Keep ones tagging this stock.
-        if not any(r.get("rwaId") == rid for r in p.get("rwas") or []):
-            continue
-        o = p.get("owner") or {}
-        out["posts"].append({
-            "id": p.get("gravityId"), "name": o.get("nickname"), "handle": o.get("handle"),
-            "avatar": (o.get("avatar") or {}).get("url"), "text": p.get("textContent"),
-            "time": int(p.get("postTime") or 0), "likes": int(p.get("likeCount") or 0),
-            "comments": int(p.get("commentCount") or 0), "views": int(p.get("impressionCount") or 0),
-        })
-    return out
-
-
-def onchain(platform: int) -> List[dict]:
-    """Tokenized stocks trading in on-chain pools. Paired meme coins are left out."""
-    if platform and platform not in sc.DEX_STOCK_PLATFORM_IDS:
-        raise ValueError("unknown network")
-
-    def load() -> List[dict]:
-        sc._load_rwa_index()
-        ids = (platform,) if platform else sc.DEX_STOCK_PLATFORM_IDS
-        rows: List[dict] = []
-        cursor = None
-        for _ in range(6):
-            page = sc.get_dex_stock_tokens(platform_ids=ids, limit=100, cursor=cursor, sort="volumeUsd24h", sort_dir="desc")
-            for i in page.get("items") or []:
-                info = i.get("rwaInfo") or {}
-                if not is_stock_id(info.get("rwaId")):
-                    continue
-                rows.append({
-                    "sym": i.get("symbol"), "name": i.get("name"), "address": i.get("tokenAddress"),
-                    "chainId": i.get("platformId"), "slug": info.get("slug"), "stockId": info.get("rwaId"),
-                    "iid": info.get("rwaIntId"), "price": i.get("priceUsd"), "stockPrice": info.get("priceUsd"),
-                    "premium": None if i.get("premiumPercent") is None else i["premiumPercent"] * 100,
-                    "fdv": i.get("fdv"), "vol": i.get("volumeUsd24h"),
-                    "poolPct": None if i.get("poolLockedSupplyPercent") is None else i["poolLockedSupplyPercent"] * 100,
-                    "poolUsd": (i.get("poolLockedSupply") or 0) * (i.get("priceUsd") or 0),
-                    "status": info.get("marketStatus"),
-                })
-            cursor = page.get("nextCursor")
-            if not page.get("hasMore") or not cursor:
-                break
-            time.sleep(PAGE_PAUSE_SEC)
-        return rows
-
-    return CACHE.get(f"onchain:{platform}", 60, load)
-
-
-# --------------------------------------------------------------------------- live prices
-class LiveHub:
-    """One upstream price socket shared by every open page."""
-
-    BATCH = 200  # most ids upstream accepts per message
-    MAX_IDS = 2000
+# --------------------------------------------------------------------------- Sparklines Cache
+class SparkStore:
+    """Caches 7d extended-hours TradingView sparklines in memory and on disk."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._subs: Dict[int, Tuple[Set[int], "queue.Queue[dict]"]] = {}
+        self._data: Dict[str, Tuple[float, List[float]]] = {}
+        self._file = DATA_DIR / "tv_sparks.json"
+
+    def restore(self) -> None:
+        try:
+            saved = json.loads(self._file.read_text("utf-8"))
+            now = time.time()
+            with self._lock:
+                for k, v in (saved.get("items") or {}).items():
+                    if isinstance(v, list) and len(v) >= 2:
+                        self._data[k] = (now + SPARK_TTL_SEC, v)
+        except (OSError, ValueError):
+            pass
+
+    def _save(self) -> None:
+        try:
+            DATA_DIR.mkdir(exist_ok=True)
+            with self._lock:
+                # Cap persisted entries to 400 most recent stocks.
+                items = {k: v[1] for k, v in list(self._data.items())[-400:] if v[1]}
+            tmp = self._file.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"items": items}, separators=(",", ":")), "utf-8")
+            tmp.replace(self._file)
+        except OSError:
+            pass
+
+    def get_many(self, symbols: Sequence[str]) -> Dict[str, List[float]]:
+        now = time.time()
+        clean = [s for s in dict.fromkeys(symbols) if ":" in s][:40]
+        result: Dict[str, List[float]] = {}
+        missing: List[str] = []
+        with self._lock:
+            for s in clean:
+                hit = self._data.get(s)
+                if hit and hit[0] > now:
+                    result[s] = hit[1]
+                else:
+                    missing.append(s)
+        if missing:
+            fetched = tv.fetch_sparklines(missing[:30])
+            exp = time.time() + SPARK_TTL_SEC
+            with self._lock:
+                for s, pts in fetched.items():
+                    self._data[s] = (exp, pts)
+                    if pts:
+                        result[s] = pts
+                for s in missing[:30]:
+                    if s not in fetched:
+                        self._data[s] = (time.time() + 180, [])
+            if fetched:
+                threading.Thread(target=self._save, daemon=True).start()
+        return result
+
+    def warm_top(self) -> None:
+        """Background warm-up for the top 60 stocks so the initial list shows sparklines immediately."""
+        while True:
+            if BOARD.rows:
+                top = [r["tv"] for r in BOARD.rows[:60]]
+                for i in range(0, len(top), 25):
+                    try:
+                        self.get_many(top[i : i + 25])
+                    except Exception:
+                        pass
+                    time.sleep(0.5)
+                time.sleep(SPARK_TTL_SEC)
+            else:
+                time.sleep(2.0)
+
+
+SPARKS = SparkStore()
+
+
+# --------------------------------------------------------------------------- Live Price WebSocket Hub
+class TVLiveHub:
+    """One shared TradingView WebSocket streaming real-time + extended-hours quotes to all viewers."""
+
+    MAX_SYMS = 260  # ponytail: single quote session cap; shard into 2 sessions if >260 concurrent symbols
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._subs: Dict[int, Tuple[Set[str], "queue.Queue[dict]"]] = {}
+        self._pinned: List[str] = []
         self._next = 1
-        self._latest: Dict[int, dict] = {}
+        self._states: Dict[str, Dict[str, Any]] = {}
+        self._latest: Dict[str, Dict[str, Any]] = {}
         self._thread: Optional[threading.Thread] = None
         self.connected = False
 
-    def join(self, ids: Set[int]) -> Tuple[int, "queue.Queue[dict]"]:
+    def set_pinned(self, syms: Sequence[str]) -> None:
+        with self._lock:
+            self._pinned = list(syms[:100])
+            self._ensure_thread()
+
+    def _ensure_thread(self) -> None:
+        if self._thread is None or not self._thread.is_alive():
+            self._thread = threading.Thread(target=self._run, name="tv-live", daemon=True)
+            self._thread.start()
+
+    def latest(self, tv_sym: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            t = self._latest.get(tv_sym)
+            return dict(t) if t else None
+
+    def join(self, syms: Set[str]) -> Tuple[int, "queue.Queue[dict]"]:
         q: "queue.Queue[dict]" = queue.Queue(maxsize=1000)
         with self._lock:
             sid, self._next = self._next, self._next + 1
-            for i in ids:
-                if i in self._latest:
-                    q.put_nowait(self._latest[i])
-            self._subs[sid] = (ids, q)
-            if self._thread is None:
-                self._thread = threading.Thread(target=self._run, name="live", daemon=True)
-                self._thread.start()
+            for s in syms:
+                if s in self._latest:
+                    q.put_nowait(self._latest[s])
+            self._subs[sid] = (set(syms), q)
+            self._ensure_thread()
         return sid, q
 
     def leave(self, sid: int) -> None:
@@ -478,92 +366,283 @@ class LiveHub:
         with self._lock:
             return len(self._subs)
 
-    def _wanted(self) -> Set[int]:
+    def _wanted(self) -> Set[str]:
         with self._lock:
-            out: Set[int] = set()
-            for ids, _ in self._subs.values():
-                out |= ids
-        return set(sorted(out)[: self.MAX_IDS])
+            out: Set[str] = set()
+            for syms, _ in self._subs.values():
+                out |= syms
+            for s in self._pinned:
+                if len(out) >= self.MAX_SYMS:
+                    break
+                out.add(s)
+        if len(out) > self.MAX_SYMS:
+            return set(sorted(out)[: self.MAX_SYMS])
+        return out
 
-    def _publish(self, d: dict) -> None:
-        tick = {"i": int(d["id"]), "p": d.get("p"), "c": d.get("pcp"), "m": d.get("mc")}
+    def _publish(self, tv_sym: str, delta: Dict[str, Any]) -> None:
         with self._lock:
-            self._latest[tick["i"]] = tick
-            targets = [q for ids, q in self._subs.values() if tick["i"] in ids]
+            st = self._states.setdefault(tv_sym, {})
+            tick = tv.merge_ws_quote(st, delta)
+            if not tick:
+                return
+            tick["s"] = tv_sym
+            self._latest[tv_sym] = tick
+            targets = [q for syms, q in self._subs.values() if tv_sym in syms]
+        BOARD.apply_live_tick(tv_sym, tick)
         for q in targets:
             try:
                 q.put_nowait(tick)
             except queue.Full:
-                pass  # slow page: it catches up on the next tick
+                pass
 
     def _run(self) -> None:
-        delay, idle_since = 2.0, None
+        delay = 2.0
         while True:
             if not self._wanted():
-                idle_since = idle_since or time.monotonic()
-                with self._lock:
-                    if time.monotonic() - idle_since > 10 and not self._subs:
-                        self._thread = None
-                        return
-                time.sleep(0.5)
+                time.sleep(1.0)
                 continue
-            idle_since = None
             started = time.monotonic()
             try:
                 self._stream()
             except Exception as exc:
-                log(f"live prices: reconnecting ({exc})")
+                log(f"tv live reconnecting ({exc})")
             self.connected = False
-            delay = 2.0 if time.monotonic() - started > 60 else min(delay * 2, 60)
-            if self._wanted():
-                time.sleep(delay)
+            delay = 2.0 if time.monotonic() - started > 60 else min(delay * 2, 45)
+            time.sleep(delay)
 
     def _stream(self) -> None:
-        path = "/ws?device=web&client_source=rwa-list-page"
-        channel = "main-site@rwa_price@{}"
-        with sc._MinimalWSSClient(sc._WS_PUSH_HOST, path, timeout=15) as ws:
+        qs = f"qs_live_{int(time.time()) & 0xFFFF}"
+        with tv.TVWebSocket(timeout=15.0) as ws:
+            ws.send_tv("set_auth_token", ["unauthorized_user_token"])
+            ws.send_tv("quote_create_session", [qs])
+            ws.send_tv("quote_set_fields", [qs, *tv.QUOTE_FIELDS])
             self.connected = True
-            active: Set[int] = set()
-            last_ping = last_data = time.monotonic()
-            empty_since: Optional[float] = None
+            active: Set[str] = set()
+            last_data = time.monotonic()
             while True:
                 wanted = self._wanted()
                 now = time.monotonic()
-                if not wanted:  # linger briefly so page changes do not reconnect
-                    empty_since = empty_since or now
-                    if now - empty_since > 15:
-                        return
-                else:
-                    empty_since = None
-                    for method, ids in (("R_UNSUBSCRIPTION", active - wanted), ("RSUBSCRIPTION", wanted - active)):
-                        todo = sorted(ids)
-                        for n in range(0, len(todo), self.BATCH):
-                            ws.send_json({"method": method, "params": [channel, ",".join(map(str, todo[n:n + self.BATCH]))]})
-                    active = wanted
-                if now - last_ping > 25:
-                    ws.send_json({"method": "PING", "id": "0"})
-                    last_ping = now
+                to_rem = active - wanted
+                to_add = wanted - active
+                if to_rem:
+                    todo = sorted(to_rem)
+                    for i in range(0, len(todo), 50):
+                        ws.send_tv("quote_remove_symbols", [qs, *todo[i : i + 50]])
+                if to_add:
+                    todo = sorted(to_add)
+                    for i in range(0, len(todo), 50):
+                        ws.send_tv("quote_add_symbols", [qs, *todo[i : i + 50]])
+                active = wanted
                 if now - last_data > 90:
-                    raise ConnectionError("no data for 90 seconds")
-                # Wait briefly for bytes, then read whole frames with a long timeout.
-                # A short timeout inside a frame would lose its header and break the stream.
-                if not ws._buf:
-                    ws._sock.settimeout(0.5)
-                    try:
-                        chunk = ws._sock.recv(65536)
-                    except socket.timeout:
-                        continue
-                    if not chunk:
-                        raise ConnectionError("closed by upstream")
-                    ws._buf.extend(chunk)
-                    ws._sock.settimeout(15)
-                raw = ws.recv_text()
-                if raw is None:
-                    raise ConnectionError("closed by upstream")
+                    raise ConnectionError("no packets for 90s")
+                pkts = ws.recv_packets(wait_timeout=0.5)
+                if not pkts:
+                    continue
                 last_data = time.monotonic()
-                msg = json.loads(raw)
-                if isinstance(msg.get("d"), dict) and "rwa_price" in str(msg.get("c", "")):
-                    self._publish(msg["d"])
+                for pkt in pkts:
+                    if pkt.get("m") == "qsd":
+                        p = pkt.get("p") or []
+                        if len(p) >= 2 and isinstance(p[1], dict):
+                            sym = p[1].get("n")
+                            val = p[1].get("v")
+                            if sym and isinstance(val, dict):
+                                self._publish(sym, val)
 
 
-HUB = LiveHub()
+HUB = TVLiveHub()
+
+
+# --------------------------------------------------------------------------- High-level API helpers
+def start_background() -> None:
+    BOARD.restore()
+    SPARKS.restore()
+    if BOARD.rows:
+        HUB.set_pinned([r["tv"] for r in BOARD.rows[:80]])
+    threading.Thread(target=BOARD.run_forever, name="board", daemon=True).start()
+    threading.Thread(target=SPARKS.warm_top, name="sparks", daemon=True).start()
+
+
+def summary() -> Dict[str, Any]:
+    rows = BOARD.rows
+    moves = [r["chg"] for r in rows if r.get("chg") is not None]
+    up = sum(1 for m in moves if m > 0)
+    down = sum(1 for m in moves if m < 0)
+    flat = len(moves) - up - down
+
+    liquid = [r for r in rows if r.get("chg") is not None and (r.get("mcap") or 0) >= 1e9 and (r.get("vol") or 0) >= 2e6]
+    liquid.sort(key=lambda r: r["chg"])
+    active = sorted((r for r in rows if (r.get("vol") or 0) > 0), key=lambda r: -(r.get("vol") or 0))[:10]
+
+    # Exchange aggregation (real stock exchanges only)
+    ex_map: Dict[str, Dict[str, Any]] = {}
+    sec_map: Dict[str, Dict[str, Any]] = {}
+    total_mcap = 0.0
+    total_vol = 0.0
+    mcap_prev = 0.0
+    for r in rows:
+        mc = r.get("mcap") or 0.0
+        vl = r.get("vol") or 0.0
+        total_mcap += mc
+        total_vol += vl
+        c = r.get("chg")
+        if mc > 0 and c is not None and c > -100:
+            mcap_prev += mc / (1.0 + c / 100.0)
+        ex = r["ex"]
+        eb = ex_map.setdefault(ex, {"ex": ex, "name": r["exName"], "country": r["country"], "count": 0, "mcap": 0.0, "vol": 0.0, "isUs": r["isUs"]})
+        eb["count"] += 1
+        eb["mcap"] += mc
+        eb["vol"] += vl
+        sec = r.get("sector") or "Other"
+        sb = sec_map.setdefault(sec, {"name": sec, "count": 0, "mcap": 0.0, "up": 0, "down": 0})
+        sb["count"] += 1
+        sb["mcap"] += mc
+        if c is not None:
+            if c > 0:
+                sb["up"] += 1
+            elif c < 0:
+                sb["down"] += 1
+
+    mcap_chg = 100.0 * (total_mcap - mcap_prev) / mcap_prev if mcap_prev > 0 else 0.0
+    indices = CACHE.get("indices", 45, tv.fetch_indices)
+    headlines = CACHE.get("news:market", 180, lambda: tv.fetch_news(None, limit=15))
+
+    us_rows = [r for r in rows if r.get("isUs")]
+    us_status = us_rows[0]["status"] if us_rows else tv._us_market_phase()
+    breadth_score = round(100.0 * up / max(1, up + down))
+
+    slim = lambda lst: [{k: r.get(k) for k in SLIM_KEYS} for r in lst]
+    return {
+        "stocks": len(rows),
+        "totalMcap": total_mcap,
+        "totalMcapChg": mcap_chg,
+        "totalVol": total_vol,
+        "up": up,
+        "down": down,
+        "flat": flat,
+        "breadth": breadth_score,
+        "usStatus": us_status,
+        "indices": indices,
+        "news": headlines,
+        "gainers": slim(liquid[::-1][:10]),
+        "losers": slim(liquid[:10]),
+        "active": slim(active),
+        "exchanges": sorted(ex_map.values(), key=lambda x: -x["mcap"]),
+        "sectors": sorted(sec_map.values(), key=lambda x: -x["mcap"])[:12],
+        "updated": BOARD.updated,
+        "complete": BOARD.complete,
+    }
+
+
+def detail(ident: str) -> Dict[str, Any]:
+    tv_sym = BOARD.resolve(ident)
+    base = BOARD.by_tv.get(tv_sym)
+    fresh = CACHE.get(f"detail:{tv_sym}", 25, lambda: tv.fetch_symbol_detail(tv_sym))
+    row = dict(base or {})
+    if fresh:
+        row.update(fresh)
+    if base and base.get("rank"):
+        row["rank"] = base["rank"]
+    if not row:
+        raise ValueError(f"Stock not found: {ident}")
+    # Merge real-time WS quote on top so extended-hours price is always up to the second.
+    live_t = HUB.latest(tv_sym)
+    if live_t:
+        row["price"] = live_t.get("p", row.get("price"))
+        if live_t.get("c") is not None:
+            row["chg"] = live_t["c"]
+        if live_t.get("ca") is not None:
+            row["chgAbs"] = live_t["ca"]
+        if live_t.get("rp") is not None:
+            row["regPrice"] = live_t["rp"]
+        if live_t.get("rc") is not None:
+            row["regChg"] = live_t["rc"]
+        row["extPrice"] = live_t.get("ep", row.get("extPrice"))
+        row["extChg"] = live_t.get("ec", row.get("extChg"))
+        if live_t.get("st"):
+            row["status"] = live_t["st"]
+        for dst, src in (("high", "h"), ("low", "l"), ("open", "o"), ("prevClose", "pc")):
+            if live_t.get(src) is not None:
+                row[dst] = live_t[src]
+    if "prevClose" not in row and row.get("regPrice") and row.get("regChg") is not None and row["regChg"] > -100:
+        row["prevClose"] = row["regPrice"] / (1.0 + row["regChg"] / 100.0)
+    return {"detail": row, "fx": BOARD.fx}
+
+
+def chart(ident: str, range_: str, is_index: bool = False) -> Dict[str, Any]:
+    tv_sym = ident.strip().upper() if is_index else BOARD.resolve(ident)
+    if range_ not in tv.RANGE_CONFIG:
+        raise ValueError("range must be one of " + ", ".join(tv.RANGE_CONFIG))
+    res, count = tv.RANGE_CONFIG[range_]
+    ttl = {"1D": 30, "7D": 120, "1M": 240, "3M": 600}.get(range_, 1800)
+    data = CACHE.get(
+        f"chart:{tv_sym}:{range_}",
+        ttl,
+        lambda: tv.fetch_bars(tv_sym, res, count, extended=(not is_index)),
+    )
+    row = None if is_index else BOARD.by_tv.get(tv_sym)
+    prev_close = None
+    if row and row.get("regPrice"):
+        # On 1D during pre-market, baseline is yesterday's close (= regPrice); otherwise prior close.
+        if row.get("status") == "pre_market":
+            prev_close = row["regPrice"]
+        elif row.get("regChg") is not None and row["regChg"] > -100:
+            prev_close = row["regPrice"] / (1.0 + row["regChg"] / 100.0)
+    return {"tv": tv_sym, "bars": data["bars"], "meta": data["meta"], "prevClose": prev_close}
+
+
+def candles(ident: str, interval: str) -> Dict[str, Any]:
+    tv_sym = BOARD.resolve(ident)
+    if interval not in tv.CANDLE_CONFIG:
+        raise ValueError("interval must be one of " + ", ".join(tv.CANDLE_CONFIG))
+    res, count = tv.CANDLE_CONFIG[interval]
+    ttl = 30 if interval in ("5m", "15m") else 180
+    data = CACHE.get(
+        f"candles:{tv_sym}:{interval}",
+        ttl,
+        lambda: tv.fetch_bars(tv_sym, res, count, extended=True),
+    )
+    return {"tv": tv_sym, "bars": data["bars"], "meta": data["meta"]}
+
+
+def stock_news(ident: Optional[str] = None) -> List[Dict[str, Any]]:
+    if not ident:
+        return CACHE.get("news:market", 180, lambda: tv.fetch_news(None, limit=25))
+    tv_sym = BOARD.resolve(ident)
+    return CACHE.get(f"news:{tv_sym}", 300, lambda: tv.fetch_news(tv_sym, limit=20))
+
+
+def search(query: str) -> List[Dict[str, Any]]:
+    q = query.strip()
+    if not q:
+        return []
+    ql = q.lower()
+    scored: List[Tuple[int, int, Dict[str, Any]]] = []
+    for r in BOARD.rows:
+        s = r["sym"].lower()
+        n = r["name"].lower()
+        if s == ql or r["tv"].lower() == ql:
+            sc = 0
+        elif s.startswith(ql):
+            sc = 1
+        elif n.startswith(ql):
+            sc = 2
+        elif (" " + ql) in n:
+            sc = 3
+        elif ql in n or ql in s:
+            sc = 4
+        else:
+            continue
+        scored.append((sc, r.get("rank") or 10**9, r))
+    scored.sort(key=lambda x: (x[0], x[1]))
+    hits = [{k: r.get(k) for k in SLIM_KEYS} for _, _, r in scored[:20]]
+    if len(hits) < 6:
+        try:
+            remote = CACHE.get(f"search:{ql}", 300, lambda: tv.search_remote(q, limit=15))
+            seen = {h["tv"] for h in hits}
+            for r in remote:
+                if r["tv"] not in seen:
+                    hits.append({k: r.get(k) for k in SLIM_KEYS})
+                    seen.add(r["tv"])
+        except Exception:
+            pass
+    return hits[:25]

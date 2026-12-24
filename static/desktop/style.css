@@ -1,4 +1,4 @@
-@font-face{font-family:Inter;src:url(/vendor/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
+﻿@font-face{font-family:Inter;src:url(/vendor/inter.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{color-scheme:light dark;
   --bg:light-dark(#f7f3ea,#181512);--soft:light-dark(#ebe4d6,#2a2520);--card:light-dark(#fffcf5,#201c18);--line:light-dark(#e0d7c5,#352f28);--line2:light-dark(#cbbfa8,#4a4238);
   --text:light-dark(#26201a,#f3ebdd);--mute:light-dark(#695e50,#b3a796);--faint:light-dark(#a89a85,#786d5f);

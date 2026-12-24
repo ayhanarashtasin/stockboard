@@ -1,1 +1,1 @@
-requests==2.34.2
+# Zero external dependencies — runs on Python 3.10+ standard library only.

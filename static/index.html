@@ -2,33 +2,102 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<script>try{document.querySelector('meta[name="color-scheme"]').content=localStorage.getItem('color-scheme')??'light dark'}catch{}</script>
+<meta name="mobile-web-app-capable" content="yes">
 <title>StockBoard</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preload" href="/vendor/inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/style.css">
-<script type="module" src="/app.js"></script>
+<script>
+(function () {
+  var mq = window.matchMedia('(max-width: 899px)');
+  var mobile = mq.matches;
+  window.__MOBILE_UI__ = mobile;
+  try {
+    if (mobile) {
+      var t = localStorage.getItem('theme-mode');
+      if (t === 'light' || t === 'dark') {
+        document.documentElement.dataset.theme = t;
+        document.querySelector('meta[name="color-scheme"]').content = t;
+      }
+    } else {
+      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') || 'light dark';
+    }
+  } catch (e) {}
+  var icon = document.createElement('link');
+  icon.rel = 'icon'; icon.type = 'image/svg+xml';
+  icon.href = mobile ? '/mobile/favicon.svg' : '/desktop/favicon.svg';
+  document.head.appendChild(icon);
+  var css = document.createElement('link');
+  css.rel = 'stylesheet';
+  css.href = mobile ? '/mobile/style.css' : '/desktop/style.css';
+  document.head.appendChild(css);
+  mq.addEventListener('change', function () { location.reload(); });
+})();
+</script>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<div class="rail" id="rail"><a class="brand" href="/"><img src="/favicon.svg" alt="" width="28" height="28"><span>StockBoard</span></a><nav class="menu" aria-label="Main"><a href="/">Today</a><h2>Stocks</h2><a href="/stocks">All stocks</a><a href="/gainers">Gainers</a><a href="/losers">Losers</a><a href="/active">Most active</a><a href="/heatmap">Heatmap</a><h2>Stock tokens</h2><a href="/tokens">Tokenized stocks</a><a href="/onchain">On-chain stocks</a><h2>Yours</h2><a href="/watchlist">Watchlist</a><a href="/portfolio">Portfolio</a><a href="/alerts">Price alerts</a><a href="/compare">Compare</a><a href="/convert">Converter</a></nav></div>
-<header class="top"><div class="tools">
-  <button type="button" class="iconbtn" id="menu-btn" aria-expanded="false" aria-controls="rail"><svg class="i"><use href="/icons.svg#menu"/></svg><span class="sr">Menu</span></button>
-  <button type="button" class="searchbtn" id="open-search"><svg class="i"><use href="/icons.svg#search"/></svg><span>Find a stock</span><kbd>/</kbd></button>
-  <button type="button" class="iconbtn" id="theme"><svg class="i"><use href="/icons.svg#theme"/></svg><span class="sr">Switch between light and dark</span></button>
-</div></header>
-<main id="main" tabindex="-1"></main>
-<footer class="bar" id="bar"></footer>
-<dialog id="search" closedby="any" aria-label="Search stocks">
-  <div class="sbox"><svg class="i"><use href="/icons.svg#search"/></svg>
-    <input id="search-q" type="search" placeholder="Search by name or symbol" autocomplete="off" aria-label="Search by name or symbol" aria-controls="search-r">
-    <button type="button" class="iconbtn" id="close-search"><svg class="i"><use href="/icons.svg#x"/></svg><span class="sr">Close search</span></button></div>
-  <div id="search-r" class="sres"></div>
-</dialog>
-<div id="say" role="status" class="sr"></div>
-<div id="toast" aria-hidden="true"></div>
+<script>
+(function () {
+  if (window.__MOBILE_UI__) {
+    document.body.innerHTML =
+      '<header class="appbar" id="appbar"></header>' +
+      '<main id="main" tabindex="-1"></main>' +
+      '<nav class="tabbar" id="tabbar" aria-label="Main navigation">' +
+        '<a href="/" data-tab="markets"><svg class="i"><use href="/mobile/icons.svg#markets"/></svg><span>Markets</span></a>' +
+        '<a href="/heatmap" data-tab="heatmap"><svg class="i"><use href="/mobile/icons.svg#heatmap"/></svg><span>Heatmap</span></a>' +
+        '<a href="/search" data-tab="search"><svg class="i"><use href="/mobile/icons.svg#search"/></svg><span>Search</span></a>' +
+        '<a href="/portfolio" data-tab="portfolio"><svg class="i"><use href="/mobile/icons.svg#portfolio"/></svg><span>Portfolio</span></a>' +
+        '<a href="/tools" data-tab="tools"><svg class="i"><use href="/mobile/icons.svg#tools"/></svg><span>Tools</span></a>' +
+      '</nav>' +
+      '<div class="backdrop" id="sheet-backdrop" hidden></div>' +
+      '<section class="sheet" id="sheet" role="dialog" aria-modal="true" hidden>' +
+        '<div class="sheet-handle"><span></span></div><div id="sheet-body"></div>' +
+      '</section>' +
+      '<div class="backdrop" id="drawer-backdrop" hidden></div>' +
+      '<aside class="drawer" id="drawer" aria-label="Settings and tools" hidden></aside>' +
+      '<div id="say" role="status" class="sr"></div>' +
+      '<div id="toast" aria-hidden="true"></div>';
+  } else {
+    document.body.innerHTML =
+      '<a class="skip" href="#main">Skip to content</a>' +
+      '<div class="rail" id="rail"><a class="brand" href="/"><img src="/desktop/favicon.svg" alt="" width="28" height="28"><span>StockBoard</span></a>' +
+        '<nav class="menu" aria-label="Main">' +
+          '<a href="/">Today</a>' +
+          '<h2>Stocks</h2>' +
+          '<a href="/stocks">All stocks</a>' +
+          '<a href="/gainers">Gainers</a>' +
+          '<a href="/losers">Losers</a>' +
+          '<a href="/active">Most active</a>' +
+          '<a href="/heatmap">Heatmap</a>' +
+          '<h2>Yours</h2>' +
+          '<a href="/watchlist">Watchlist</a>' +
+          '<a href="/portfolio">Portfolio</a>' +
+          '<a href="/alerts">Price alerts</a>' +
+          '<a href="/compare">Compare</a>' +
+          '<a href="/convert">Converter</a>' +
+        '</nav></div>' +
+      '<header class="top"><div class="tools">' +
+        '<button type="button" class="iconbtn" id="menu-btn" aria-expanded="false" aria-controls="rail"><svg class="i"><use href="/desktop/icons.svg#menu"/></svg><span class="sr">Menu</span></button>' +
+        '<button type="button" class="searchbtn" id="open-search"><svg class="i"><use href="/desktop/icons.svg#search"/></svg><span>Find a stock</span><kbd>/</kbd></button>' +
+        '<button type="button" class="iconbtn" id="theme"><svg class="i"><use href="/desktop/icons.svg#theme"/></svg><span class="sr">Switch between light and dark</span></button>' +
+      '</div></header>' +
+      '<main id="main" tabindex="-1"></main>' +
+      '<footer class="bar" id="bar"></footer>' +
+      '<dialog id="search" closedby="any" aria-label="Search stocks">' +
+        '<div class="sbox"><svg class="i"><use href="/desktop/icons.svg#search"/></svg>' +
+          '<input id="search-q" type="search" placeholder="Search by name or symbol" autocomplete="off" aria-label="Search by name or symbol" aria-controls="search-r">' +
+          '<button type="button" class="iconbtn" id="close-search"><svg class="i"><use href="/desktop/icons.svg#x"/></svg><span class="sr">Close search</span></button></div>' +
+        '<div id="search-r" class="sres"></div>' +
+      '</dialog>' +
+      '<div id="say" role="status" class="sr"></div>' +
+      '<div id="toast" aria-hidden="true"></div>';
+  }
+  var s = document.createElement('script');
+  s.type = 'module';
+  s.src = window.__MOBILE_UI__ ? '/mobile/app.js' : '/desktop/app.js';
+  document.body.appendChild(s);
+})();
+</script>
 <noscript>StockBoard needs JavaScript.</noscript>
 </body>
 </html>
