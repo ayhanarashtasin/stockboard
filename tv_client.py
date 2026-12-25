@@ -115,7 +115,9 @@ FX_PAIRS = (
     "EUR", "GBP", "JPY", "HKD", "CAD", "AUD", "CHF", "SAR", "TWD", "KRW",
     "INR", "CNY", "SEK", "DKK", "NOK", "BRL", "ZAR", "SGD", "PLN", "MXN",
     "MYR", "IDR", "THB", "AED", "ILS", "NZD", "TRY", "CLP", "COP", "CZK",
-    "HUF", "PHP", "QAR", "KWD",
+    "HUF", "PHP", "QAR", "KWD", "ARS", "BDT", "BHD", "EGP", "ISK", "KES",
+    "LKR", "MAD", "NGN", "OMR", "PEN", "PKR", "RON", "RSD", "RUB", "TND",
+    "VND",
 )
 
 INDICES: List[Tuple[str, str, str]] = [
@@ -449,6 +451,8 @@ def fetch_fx_rates() -> Dict[str, float]:
         rates["ZAC"] = rates["ZAR"] / 100.0
     if "ILS" in rates:
         rates["ILA"] = rates["ILS"] / 100.0
+    if "KWD" in rates:
+        rates["KWF"] = rates["KWD"] / 1000.0
     return rates
 
 
