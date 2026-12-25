@@ -1,5 +1,6 @@
 import {$, $$, esc, api, board, live, logo, icon, price, chgPill, sessTag} from '../lib.js';
 import {setAppBar} from '../app.js';
+import {swipeRow, settled} from '../swipe.js';
 
 const CATS = [
   ['trending', 'Trending'],
@@ -10,7 +11,7 @@ const CATS = [
 ];
 
 function rowHtml(r) {
-  return `<a href="/stocks/${encodeURIComponent(r.tv)}" class="search-row">
+  return swipeRow(r, `<a href="/stocks/${encodeURIComponent(r.tv)}" class="search-row">
     <div class="mkt-asset">
       ${logo(r.logo, r.sym)}
       <div class="mkt-meta">
@@ -23,7 +24,7 @@ function rowHtml(r) {
     </div>
     <span class="mkt-price" data-p="${esc(r.tv)}" data-v="${r.price ?? ''}" data-cur="${esc(r.cur)}">${price(r.price, r.cur)}</span>
     <span style="text-align:right">${chgPill(r.chg, 'soft', `data-c="${esc(r.tv)}" data-pill="soft"`)}</span>
-  </a>`;
+  </a>`);
 }
 
 export default async function (main, _, signal) {
@@ -114,6 +115,7 @@ export default async function (main, _, signal) {
       timer = setTimeout(async () => {
         try {
           const {rows = []} = await api('search?q=' + encodeURIComponent(q), signal);
+          await settled();
           if (mine !== reqId || signal.aborted || input.value.trim() !== q) return;
           if (rows.length > localHits.length) paintResults(rows, `${rows.length} matches across global exchanges`);
         } catch {}

@@ -1,8 +1,9 @@
-﻿import {$, esc, board, table, logo, price, toUsd, chg, dash, store, toast, icon, ago} from '../lib.js';
+﻿import {$, esc, board, addRows, table, logo, price, toUsd, chg, dash, store, toast, icon, ago} from '../lib.js';
 
 async function assets() {
   const b = await board();
-  const list = b.rows.filter(r => r.price > 0).map(r => ({key: r.tv, name: r.name, sym: r.sym, ex: r.ex, cur: r.cur, price: r.price, usd: toUsd(r.price, r.cur) || r.price, chg: r.chg, href: '/stocks/' + encodeURIComponent(r.tv), pic: logo(r.logo, r.sym)}));
+  await addRows(b, [...store.get('alerts'), ...store.get('cmc_portfolio')].map(x => x.tv));
+  const list = [...b.byTv.values()].filter(r => r.price > 0).map(r => ({key: r.tv, name: r.name, sym: r.sym, ex: r.ex, cur: r.cur, price: r.price, usd: toUsd(r.price, r.cur) || r.price, chg: r.chg, href: '/stocks/' + encodeURIComponent(r.tv), pic: logo(r.logo, r.sym)}));
   list.push({key: 'USD', name: 'US dollar', sym: 'USD', ex: 'Fiat', cur: 'USD', price: 1, usd: 1, chg: 0, href: '', pic: ''});
   const label = a => `${a.sym} - ${a.name} (${a.ex})`, byLabel = new Map(list.map(a => [label(a), a]));
   const match = q => { q = q.trim().toLowerCase(); if (!q) return []; const s = a => a.sym.toLowerCase() === q ? 0 : a.sym.toLowerCase().startsWith(q) ? 1 : a.name.toLowerCase().startsWith(q) ? 2 : a.name.toLowerCase().includes(q) ? 3 : 9; return list.map(a => [s(a), a]).filter(x => x[0] < 9).sort((x, y) => x[0] - y[0]).slice(0, 12).map(x => x[1]); };

@@ -1,4 +1,4 @@
-import {$, $$, esc, board, live, logo, icon, price, toUsd, chg, chgPill, store, toast, openSheet, sessTag} from '../lib.js';
+import {$, $$, esc, board, addRows, live, logo, icon, price, toUsd, chg, chgPill, store, toast, openSheet, sessTag} from '../lib.js';
 import {defaultAppBar} from '../app.js';
 
 const EMPTY_ART = `<svg width="160" height="124" viewBox="0 0 160 124" fill="none" aria-hidden="true">
@@ -69,6 +69,7 @@ export default async function (main, _, signal) {
   defaultAppBar('All Portfolios');
 
   const b = await board();
+  await addRows(b, store.get('cmc_portfolio').map(h => h.tv));
   if (signal.aborted) return;
 
   const draw = () => {

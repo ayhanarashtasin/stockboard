@@ -1,4 +1,4 @@
-import {$, $$, esc, board, logo, icon, price, toUsd, chg, store, toast, ago, openSheet} from '../lib.js';
+import {$, $$, esc, board, addRows, logo, icon, price, toUsd, chg, store, toast, ago, openSheet} from '../lib.js';
 import {defaultAppBar} from '../app.js';
 
 function toolsHub(main) {
@@ -174,6 +174,7 @@ async function alertsView(main, b, signal) {
 export default async function (main, {tab}, signal) {
   if (tab === 'tools') return toolsHub(main);
   const b = await board();
+  if (tab === 'alerts') await addRows(b, store.get('alerts').map(a => a.tv));
   if (signal.aborted) return;
   if (tab === 'convert') return convertView(main, b);
   return alertsView(main, b, signal);

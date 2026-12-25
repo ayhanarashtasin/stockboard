@@ -1,4 +1,4 @@
-﻿import {$, $$, esc, api, board, live, table, company, starBtn, statusIcon, STATUS, extTag, price, short, chg, dash, sparkSvg, loadSparklines, logo, watch, download} from '../lib.js';
+﻿import {$, $$, esc, api, board, addRows, live, table, company, starBtn, statusIcon, STATUS, extTag, price, short, chg, dash, sparkSvg, loadSparklines, logo, watch, download} from '../lib.js';
 
 const TABS = [['top', '/stocks', 'All stocks'], ['watchlist', '/watchlist', 'Watchlist'], ['gainers', '/gainers', 'Gainers'], ['losers', '/losers', 'Losers'], ['active', '/active', 'Most active']];
 const COLORS = ['#7a2f63', '#1d8f80', '#c98a12', '#c2552e', '#5b6f9c', '#a89a85'];
@@ -34,6 +34,7 @@ function cards(s) {
 export default async function (main, {tab}, signal) {
   document.title = `${tab === 'top' ? 'Stock Prices and Market Cap' : TABS.find(t => t[0] === tab)?.[2] || 'Stocks'} | StockBoard`;
   let [b, s] = await Promise.all([board(), tab === 'top' ? api('summary', signal) : null]);
+  if (tab === 'watchlist') await addRows(b, watch.get());
   if (signal.aborted) return;
   const exchanges = [...new Set(b.rows.map(r => r.ex).filter(Boolean))].sort();
   const isMovers = tab === 'gainers' || tab === 'losers';
@@ -49,7 +50,7 @@ export default async function (main, {tab}, signal) {
   form.onsubmit = e => e.preventDefault();
   const filtered = () => {
     const f = Object.fromEntries(new FormData(form)), t = (f.q || '').trim().toLowerCase(), w = tab === 'watchlist' ? new Set(watch.get()) : null, cap = CAPS[f.cap];
-    return b.rows.filter(r =>
+    return (w ? [...b.byTv.values()] : b.rows).filter(r =>
       (!w || w.has(r.tv))
       && (!t || r.name?.toLowerCase().includes(t) || r.sym?.toLowerCase().includes(t) || r.tv?.toLowerCase().includes(t))
       && (!f.ex || (f.ex === '__US' ? r.isUs : f.ex === '__GL' ? !r.isUs : r.ex === f.ex))
@@ -93,8 +94,8 @@ export default async function (main, {tab}, signal) {
   form.oninput = () => t.set(filtered());
   form.onreset = () => setTimeout(() => t.set(filtered()));
   $('#csv', main).onclick = () => download(`stocks-${new Date().toISOString().slice(0, 10)}.csv`, ['Rank', 'Symbol', 'Name', 'Exchange', 'Currency', 'Live Price', 'Session', 'Change %', '1h %', '7d %', 'Market Cap (USD)', 'Volume 24h (USD)'], t.rows.map(r => [r.rank, r.sym, r.name, r.ex, r.cur, r.price, r.status, r.chg, r.chg1h, r.chg7d, r.mcap, r.vol]));
-  document.addEventListener('watchlist', () => tab === 'watchlist' && t.set(filtered(), true), {signal});
-  const again = async () => { if (document.hidden) return; try { b = await board(true); if (signal.aborted) return; if (tab === 'top') { $('#cards', main).innerHTML = cards(await api('summary', signal)); } t.set(filtered(), true); } catch {} };
+  if (tab === 'watchlist') document.addEventListener('watchlist', async () => { await addRows(b, watch.get()); if (!signal.aborted) t.set(filtered(), true); }, {signal});
+  const again = async () => { if (document.hidden) return; try { const next = await board(true); if (tab === 'watchlist') await addRows(next, watch.get()); if (signal.aborted) return; b = next; if (tab === 'top') { $('#cards', main).innerHTML = cards(await api('summary', signal)); } t.set(filtered(), true); } catch {} };
   const timer = setInterval(again, b.complete ? 120000 : 4000);
   signal.addEventListener('abort', () => clearInterval(timer));
 }

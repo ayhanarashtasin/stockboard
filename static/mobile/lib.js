@@ -185,6 +185,14 @@ export async function board(force = false) {
   return (boardCache = b);
 }
 
+// The board holds only the largest stocks. Look up any other saved stock (search finds them) and keep it with the board.
+export async function addRows(b, tvs) {
+  const miss = [...new Set(tvs)].filter(tv => !b.byTv.has(tv));
+  const got = await Promise.all(miss.map(tv => api('stock/' + encodeURIComponent(tv), AbortSignal.timeout(5000)).catch(() => null)));
+  got.forEach((d, i) => { if (d?.detail) { setFx(d.fx); b.byTv.set(miss[i], d.detail); } });
+  return got.some(d => d?.detail);
+}
+
 // Local storage helpers
 export const store = {
   get(k, def = []) { try { const v = JSON.parse(localStorage.getItem(k)); return v ?? def; } catch { return def; } },
@@ -204,13 +212,13 @@ export const watchlists = {
   activeId() { return localStorage.getItem('cmc_wl_active') || this.all()[0].id; },
   setActive(id) { try { localStorage.setItem('cmc_wl_active', id); } catch {} document.dispatchEvent(new Event('watchlist')); },
   active() { const l = this.all(); return l.find(w => w.id === this.activeId()) || l[0]; },
-  has(tv) { return this.all().some(w => w.items.includes(tv)); },
+  has(tv) { return this.active().items.includes(tv); },
   toggle(tv, name = tv) {
     const l = this.all();
     const w = l.find(x => x.id === this.activeId()) || l[0];
     const on = !w.items.includes(tv);
     w.items = on ? [...w.items, tv] : w.items.filter(x => x !== tv);
-    store.set('cmc_watchlists', l);
+    if (!store.set('cmc_watchlists', l)) return !on;
     toast(on ? `Added ${name} to ${w.name}` : `Removed ${name}`);
     document.dispatchEvent(new Event('watchlist'));
     return on;

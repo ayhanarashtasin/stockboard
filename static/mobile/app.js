@@ -1,4 +1,4 @@
-import {$, $$, esc, api, board, store, toast, live, icon, price, prefs, openSheet, closeSheet} from './lib.js';
+import {$, $$, esc, api, board, addRows, store, toast, live, icon, price, prefs, openSheet, closeSheet} from './lib.js';
 
 const ROUTES = [
   [/^\/$/, './pages/markets.js', {tab: 'top'}],
@@ -232,10 +232,12 @@ addEventListener('keydown', e => {
 
 // ---- Background price alerts monitor
 async function checkAlerts() {
-  const list = store.get('alerts');
+  let list = store.get('alerts');
   if (!list.some(a => !a.hit)) return;
   try {
     const b = await board();
+    await addRows(b, list.filter(a => !a.hit).map(a => a.tv));
+    list = store.get('alerts'); // it may have changed during the wait
     let changed = false;
     for (const a of list) {
       if (a.hit) continue;

@@ -17,7 +17,7 @@ Or double-click `start.bat` (local `http://127.0.0.1:8780`) or `start-team.bat` 
 - `tv_client.py` — Pure stdlib TradingView scanner, FX, indices, news, and TLS WebSocket client (with `session: "extended"` enabled by default).
 - `market.py` — Real-stock snapshot cache, batch sparkline store, and shared live WebSocket quote hub (`TVLiveHub`).
 - `server.py` — HTTP + SSE server serving `static/` and `/api/...`.
-- `static/` — CoinMarketCap-style mobile-first SPA (Light/Dark/System themes, Markets, Watchlists, Overview, Exchanges, Stock Detail + extended-hours charts, Heatmap, Search, Portfolio, Alerts, Converter, Compare).
+- `static/` — CoinMarketCap-style mobile-first SPA (Light/Dark/System themes, Markets, Watchlists (swipe a stock row left to add or remove it), Overview, Exchanges, Stock Detail + extended-hours charts, Heatmap, Search, Portfolio, Alerts, Converter, Compare).
 - `test_backend.py` — Runnable backend verification check.
 
 ## Hosting on Render

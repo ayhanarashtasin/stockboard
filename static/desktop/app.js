@@ -1,4 +1,4 @@
-﻿import {$, $$, esc, api, board, store, toast, live, logo, price, chg, failed, watch} from './lib.js';
+﻿import {$, $$, esc, api, board, addRows, store, toast, live, logo, price, chg, failed, watch} from './lib.js';
 
 const ROUTES = [
   [/^\/$/, './pages/today.js'],
@@ -121,9 +121,11 @@ bar(); setInterval(bar, 60000);
 
 // ---- price alerts
 async function checkAlerts() {
-  const list = store.get('alerts'); if (!list.some(a => !a.hit)) return;
+  let list = store.get('alerts'); if (!list.some(a => !a.hit)) return;
   try {
     const b = await board(); let changed = false;
+    await addRows(b, list.filter(a => !a.hit).map(a => a.tv));
+    list = store.get('alerts'); // it may have changed during the wait
     for (const a of list) {
       if (a.hit) continue;
       const r = b.byTv.get(a.tv); if (r?.price == null) continue;

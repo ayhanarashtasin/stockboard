@@ -1,16 +1,17 @@
-﻿import {$, esc, api, board, live, logo, icon, price, short, chg, seg, onSeg, table, toast} from '../lib.js';
+﻿import {$, esc, api, board, addRows, live, logo, icon, price, short, chg, seg, onSeg, table, toast} from '../lib.js';
 import {make, LineSeries, local, rising} from '../chart.js';
 
 const COLORS = ['#7a2f63', '#c98a12', '#1d8f80', '#5b6f9c', '#c2552e'], MAX = 5;
 
 export default async function (main, _, signal) {
   document.title = 'Compare | StockBoard';
-  const b = await board(); if (signal.aborted) return;
-  const all = b.rows.map(r => ({key: r.tv, name: r.name, sym: r.sym, ex: r.ex, cur: r.cur, price: r.price, chg: r.chg, d7: r.chg7d, mcap: r.mcap, vol: r.vol, pic: logo(r.logo, r.sym), href: '/stocks/' + encodeURIComponent(r.tv)}));
+  const b = await board(), keys = [...new Set((new URLSearchParams(location.search).get('s') ?? 'NASDAQ:NVDA,NASDAQ:AAPL,NASDAQ:MSFT').toUpperCase().split(','))];
+  await addRows(b, keys.filter(k => k.includes(':')).slice(0, MAX)); if (signal.aborted) return;
+  const all = [...b.byTv.values()].map(r => ({key: r.tv, name: r.name, sym: r.sym, ex: r.ex, cur: r.cur, price: r.price, chg: r.chg, d7: r.chg7d, mcap: r.mcap, vol: r.vol, pic: logo(r.logo, r.sym), href: '/stocks/' + encodeURIComponent(r.tv)}));
   const byKey = new Map(all.map(r => [r.key, r])), bySym = new Map();
   for (const r of all) if (!bySym.has(r.sym)) bySym.set(r.sym, r);
   const label = r => `${r.sym} - ${r.name} (${r.ex})`, byLabel = new Map(all.map(r => [label(r), r]));
-  let picks = [...new Set((new URLSearchParams(location.search).get('s') ?? 'NASDAQ:NVDA,NASDAQ:AAPL,NASDAQ:MSFT').split(','))].map(s => byKey.get(s.toUpperCase()) || bySym.get(s.toUpperCase())).filter(Boolean).slice(0, MAX), rng = '1Y', ch = null, run = 0;
+  let picks = keys.map(s => byKey.get(s) || bySym.get(s)).filter(Boolean).slice(0, MAX), rng = '1Y', ch = null, run = 0;
 
   main.innerHTML = `<div class="wrap"><div class="pagehead"><h1>Compare</h1><p>See how up to ${MAX} real stocks moved over the same period. Every line starts at 0%.</p></div><div class="filters"><input class="f" id="add" list="all" placeholder="Add a stock" aria-label="Add a stock" autocomplete="off" style="width:260px"><datalist id="all"></datalist><div class="end">${seg('rng', ['7D', '1M', '3M', '1Y', 'All'].map(x => [x, x]), rng)}</div></div><div class="chips"></div><div class="chart" id="cv"></div><br><div id="tb"></div></div>`;
   const add = $('#add', main), dl = $('#all', main), cv = $('#cv', main);

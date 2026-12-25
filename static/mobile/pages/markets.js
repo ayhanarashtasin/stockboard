@@ -1,10 +1,11 @@
 import {
-  $, $$, esc, api, board, live, logo, icon, price, short, chg, chgPill, dir,
+  $, $$, esc, api, board, addRows, toUsd, live, logo, icon, price, short, chg, chgPill, dir,
   sessTag, sessPill, sparkSvg, loadSparklines, watchlists, prefs, ago,
   openSheet, closeSheet, safeUrl, toast,
 } from '../lib.js';
 import {defaultAppBar, go} from '../app.js';
 import {make, baseline, local, rising} from '../chart.js';
+import {swipeRow, closeRemoved} from '../swipe.js';
 
 const SUBTABS = [
   ['top', '/', 'Top'],
@@ -165,23 +166,25 @@ function applyFilters(rows, tab) {
 
   const key = state.sort === 'tf' ? state.tf : state.sort;
   const mul = state.desc ? -1 : 1;
+  const usd = key === 'price' && prefs.currency() === 'usd'; // shown in dollars, so sorted in dollars
+  const val = r => usd ? toUsd(r.price, r.cur) : r[key];
   return [...list].sort((a, b) => {
-    const av = a[key], bv = b[key];
+    const av = val(a), bv = val(b);
     const ax = av == null, bx = bv == null;
     if (ax || bx) return ax - bx;
     return typeof av === 'string' ? mul * av.localeCompare(bv) : mul * (av - bv);
   });
 }
 
-function stockRowHtml(r, idx) {
+function stockRowHtml(r) {
   const tfVal = r[state.tf];
   const isExt = r.status === 'pre_market' || r.status === 'post_market';
   const extMicro = isExt
     ? `<span class="mkt-ext-sub">${sessTag(r.status)}${r.regPrice != null ? `<span>${price(r.regPrice, r.cur)}</span>` : ''}</span>`
     : (r.status === 'open' ? `<span class="mkt-ext-sub">${sessTag('open')}</span>` : '');
   const liveChgAttr = state.tf === 'chg' ? `data-c="${esc(r.tv)}"` : '';
-  return `<a href="/stocks/${encodeURIComponent(r.tv)}" class="mkt-row">
-    <span class="mkt-rank">${r.rank ?? idx + 1}</span>
+  return swipeRow(r, `<a href="/stocks/${encodeURIComponent(r.tv)}" class="mkt-row">
+    <span class="mkt-rank">${r.rank ?? '--'}</span>
     <div class="mkt-asset">
       ${logo(r.logo, r.sym)}
       <div class="mkt-meta">
@@ -204,7 +207,7 @@ function stockRowHtml(r, idx) {
       <span data-spark="${esc(r.tv)}">${sparkSvg(null, tfVal)}</span>
       <span class="mkt-chg">${chg(tfVal, liveChgAttr)}</span>
     </div>
-  </a>`;
+  </a>`);
 }
 
 // ---- Overview Tab (exact match to CMC Overview screenshot)
@@ -514,6 +517,7 @@ export default async function (main, {tab = 'top'}, signal) {
   state.pageSize = 50;
 
   const [b, s] = await Promise.all([board(), api('summary', signal)]);
+  if (tab === 'watchlists') await addRows(b, watchlists.active().items);
   if (signal.aborted) return;
 
   main.innerHTML = `
@@ -529,7 +533,8 @@ export default async function (main, {tab = 'top'}, signal) {
   if (tab === 'exchanges') return renderExchanges(host, s);
 
   const renderList = () => {
-    const rows = applyFilters(b.rows, tab);
+    const rows = applyFilters(tab === 'watchlists' ? [...b.byTv.values()] : b.rows, tab);
+    const bare = tab === 'watchlists' && !watchlists.active().items.length;
     const shown = rows.slice(0, state.pageSize);
     const tfLabel = TF_OPTS.find(t => t[0] === state.tf)?.[1] || '24h %';
     const rankLabel = RANK_OPTS.find(r => r[0] === state.rankLimit)?.[1] || 'Top 100';
@@ -573,10 +578,10 @@ export default async function (main, {tab = 'top'}, signal) {
 
       <div id="rows">${shown.map(stockRowHtml).join('') || `
         <div class="msg">
-          <h2>${tab === 'watchlists' ? 'Watchlist is empty' : 'No matching stocks'}</h2>
-          <p>${tab === 'watchlists' ? 'Tap the star icon on any stock to follow its live pre-market & after-hours price here.' : 'Try clearing one of your active filters.'}</p>
+          <h2>${bare ? 'Watchlist is empty' : 'No matching stocks'}</h2>
+          <p>${bare ? 'Swipe left on any stock to add it here, or tap the star on its page.' : 'Try clearing one of your active filters.'}</p>
           <br>
-          ${tab === 'watchlists' ? '<a href="/search" class="btn-soft">Add Stocks</a>' : '<button type="button" class="btn-soft" id="clear-all-f">Reset Filters</button>'}
+          ${bare ? '<a href="/search" class="btn-soft">Add Stocks</a>' : '<button type="button" class="btn-soft" id="clear-all-f">Reset Filters</button>'}
         </div>`}</div>
 
       ${rows.length > shown.length ? `<div class="loadmore"><button type="button" class="btn-soft" id="more-rows" style="width:100%;max-width:340px">Show more (${shown.length} of ${rows.length.toLocaleString('en-US')})</button></div>` : ''}
@@ -624,6 +629,10 @@ export default async function (main, {tab = 'top'}, signal) {
 
   renderList();
   const onChange = () => !signal.aborted && renderList();
-  document.addEventListener('watchlist', onChange, {signal});
   document.addEventListener('currency', onChange, {signal});
+  if (tab === 'watchlists') document.addEventListener('watchlist', async () => {
+    await closeRemoved(host);
+    onChange();
+    if (await addRows(b, watchlists.active().items)) onChange();
+  }, {signal});
 }

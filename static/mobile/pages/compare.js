@@ -1,4 +1,4 @@
-import {$, $$, esc, api, board, live, logo, icon, price, short, chg, toast} from '../lib.js';
+import {$, $$, esc, api, board, addRows, live, logo, icon, price, short, chg, toast} from '../lib.js';
 import {defaultAppBar} from '../app.js';
 import {make, LineSeries, local, rising} from '../chart.js';
 
@@ -9,10 +9,12 @@ export default async function (main, _, signal) {
   document.title = 'Compare Stocks | StockBoard';
   defaultAppBar('Compare');
   const b = await board();
+  const qs = new URLSearchParams(location.search).get('s') || 'NASDAQ:AAPL,NASDAQ:NVDA,NASDAQ:MSFT';
+  const keys = [...new Set(qs.split(',').map(s => s.trim().toUpperCase()))];
+  await addRows(b, keys.filter(k => k.includes(':')).slice(0, MAX));
   if (signal.aborted) return;
 
-  const qs = new URLSearchParams(location.search).get('s') || 'NASDAQ:AAPL,NASDAQ:NVDA,NASDAQ:MSFT';
-  let picks = [...new Set(qs.split(',').map(s => s.trim().toUpperCase()))]
+  let picks = keys
     .map(k => b.byTv.get(k) || b.bySym.get(k))
     .filter(Boolean)
     .slice(0, MAX);

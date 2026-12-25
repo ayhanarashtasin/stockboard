@@ -110,6 +110,13 @@ export async function board(force) {
   for (const r of b.rows) if (!b.bySym.has(r.sym)) b.bySym.set(r.sym, r);
   return boardCache = b;
 }
+// The board holds only the largest stocks. Look up any other saved stock (search finds them) and keep it with the board.
+export async function addRows(b, tvs) {
+  const miss = [...new Set(tvs)].filter(tv => !b.byTv.has(tv));
+  const got = await Promise.all(miss.map(tv => api('stock/' + encodeURIComponent(tv), AbortSignal.timeout(5000)).catch(() => null)));
+  got.forEach((d, i) => { if (d?.detail) { setFx(d.fx); b.byTv.set(miss[i], d.detail); } });
+  return got.some(d => d?.detail);
+}
 export const store = {
   get(k) { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch { return []; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { toast('This browser blocks saving'); return false; } },
@@ -129,11 +136,11 @@ export const watch = {
   },
   _active(l) { const id = localStorage.getItem('cmc_wl_active'); return l.find(w => w.id === id) || l[0]; },
   get() { return this._active(this._lists()).items || []; },
-  has(tv) { return this._lists().some(w => (w.items || []).includes(tv)); },
+  has(tv) { return this.get().includes(tv); },
   toggle(tv) {
     const l = this._lists(), w = this._active(l), on = !w.items.includes(tv);
     w.items = on ? [...w.items, tv] : w.items.filter(x => x !== tv);
-    store.set('cmc_watchlists', l);
+    if (!store.set('cmc_watchlists', l)) return !on;
     toast(on ? 'Added to watchlist' : 'Removed from watchlist');
     return on;
   },
