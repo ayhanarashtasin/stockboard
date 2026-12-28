@@ -698,8 +698,13 @@ def fetch_bars(tv_sym: str, resolution: str, count: int, extended: bool = True) 
     return {"bars": bars, "meta": meta}
 
 
-def fetch_sparklines(symbols: Sequence[str], points: int = 28) -> Dict[str, List[float]]:
+def fetch_sparklines(
+    symbols: Sequence[str], points: int = 28, *, week: bool = False
+) -> Dict[str, List[float]]:
     """Batch-fetch real TradingView extended-hours sparkline closes over one WebSocket."""
+    if week:
+        # An hourly bar count alone spans different dates on different exchanges.
+        points = 7 * 24
     clean = [s for s in dict.fromkeys(symbols) if ":" in s][:30]
     if not clean:
         return {}
@@ -724,6 +729,12 @@ def fetch_sparklines(symbols: Sequence[str], points: int = 28) -> Dict[str, List
                         cs = pkt["p"][0]
                         if cs in cs_map:
                             s = pkt["p"][1].get("s1", {}).get("s") or []
+                            if week:
+                                s = [b for b in s if len(b.get("v") or []) >= 5
+                                     and isinstance(b["v"][0], (int, float)) and b["v"][4] is not None]
+                            if week and s:
+                                start = s[-1]["v"][0] - 7 * 86400
+                                s = [b for b in s if b["v"][0] > start]
                             vals = [round(float(b["v"][4]), 4) for b in s if len(b.get("v") or []) >= 5 and b["v"][4] is not None]
                             if vals:
                                 out[cs_map[cs]] = vals

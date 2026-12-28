@@ -146,10 +146,15 @@ class BoardStore:
             if fx:
                 self.fx = fx
 
-    def slim_rows(self) -> List[Dict[str, Any]]:
+    def slim_rows(self, *, desktop: bool = False) -> List[Dict[str, Any]]:
         with self._lock:
             rows = list(self.rows)
-        return [{k: r.get(k) for k in SLIM_KEYS} for r in rows]
+        keys = SLIM_KEYS
+        if desktop:
+            # Supply the screener once instead of requesting thousands of individual details.
+            keys += ("shares", "sharesVol", "pe", "eps", "divYield", "beta",
+                     "high52w", "low52w", "high", "low", "ath", "atl")
+        return [{k: r.get(k) for k in keys} for r in rows]
 
     def resolve(self, ident: str) -> str:
         """Resolve `NASDAQ:AAPL`, `AAPL`, or lowercase variant to canonical `EXCHANGE:SYMBOL`."""
@@ -261,9 +266,10 @@ BOARD = BoardStore()
 
 # --------------------------------------------------------------------------- Sparklines Cache
 class SparkStore:
-    """Caches 7d extended-hours TradingView sparklines in memory and on disk."""
+    """Keep desktop weekly charts separate from the existing 28-bar cache."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, week: bool = False) -> None:
+        self._week = week
         self._lock = threading.Lock()
         self._data: Dict[str, Tuple[float, List[float]]] = {}
         self._file = DATA_DIR / "tv_sparks.json"
@@ -304,7 +310,7 @@ class SparkStore:
                 else:
                     missing.append(s)
         if missing:
-            fetched = tv.fetch_sparklines(missing[:30])
+            fetched = tv.fetch_sparklines(missing[:30], week=self._week)
             exp = time.time() + SPARK_TTL_SEC
             with self._lock:
                 for s, pts in fetched.items():
@@ -314,7 +320,7 @@ class SparkStore:
                 for s in missing[:30]:
                     if s not in fetched:
                         self._data[s] = (time.time() + 180, [])
-            if fetched:
+            if fetched and not self._week:
                 threading.Thread(target=self._save, daemon=True).start()
         return result
 
@@ -335,6 +341,7 @@ class SparkStore:
 
 
 SPARKS = SparkStore()
+DESKTOP_SPARKS = SparkStore(week=True)
 
 
 # --------------------------------------------------------------------------- Live Price WebSocket Hub

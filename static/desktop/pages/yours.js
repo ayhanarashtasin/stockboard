@@ -1,96 +1,305 @@
-﻿import {$, esc, board, addRows, table, logo, price, toUsd, chg, dash, store, toast, icon, ago} from '../lib.js';
+import { $, esc, icon, price, store, table, toast, ago, logo } from '../lib.js';
+import {
+  assets,
+  assetLabel,
+  assetField,
+  fieldError,
+  watchPrices,
+  dayMove,
+  livePrice,
+  companyLink,
+  usdPrice,
+} from './assets.js';
+import { modal } from '../markets/ui.js';
 
-async function assets() {
-  const b = await board();
-  await addRows(b, [...store.get('alerts'), ...store.get('cmc_portfolio')].map(x => x.tv));
-  const list = [...b.byTv.values()].filter(r => r.price > 0).map(r => ({key: r.tv, name: r.name, sym: r.sym, ex: r.ex, cur: r.cur, price: r.price, usd: toUsd(r.price, r.cur) || r.price, chg: r.chg, href: '/stocks/' + encodeURIComponent(r.tv), pic: logo(r.logo, r.sym)}));
-  list.push({key: 'USD', name: 'US dollar', sym: 'USD', ex: 'Fiat', cur: 'USD', price: 1, usd: 1, chg: 0, href: '', pic: ''});
-  const label = a => `${a.sym} - ${a.name} (${a.ex})`, byLabel = new Map(list.map(a => [label(a), a]));
-  const match = q => { q = q.trim().toLowerCase(); if (!q) return []; const s = a => a.sym.toLowerCase() === q ? 0 : a.sym.toLowerCase().startsWith(q) ? 1 : a.name.toLowerCase().startsWith(q) ? 2 : a.name.toLowerCase().includes(q) ? 3 : 9; return list.map(a => [s(a), a]).filter(x => x[0] < 9).sort((x, y) => x[0] - y[0]).slice(0, 12).map(x => x[1]); };
-  return {list, byKey: new Map(list.map(a => [a.key, a])), label, read: v => byLabel.get(v) || match(v)[0], suggest(input) { const dl = document.getElementById(input.getAttribute('list')); input.addEventListener('input', () => { if (!byLabel.has(input.value)) dl.innerHTML = match(input.value).map(a => `<option value="${esc(label(a))}">`).join(''); }); }};
-}
-const pick = (id, label, value = '') => `<label>${label}<input class="f" id="${id}" name="${id}" list="${id}-l" value="${esc(value)}" autocomplete="off" required placeholder="Name or ticker"><datalist id="${id}-l"></datalist></label>`;
-const who = a => `<a class="co" href="${a.href}">${a.pic}<span>${esc(a.name)}</span><small>${esc(a.sym)}</small></a>`;
-const bin = id => `<button type="button" class="starbtn" data-del="${esc(id)}" aria-label="Remove">${icon('x')}</button>`;
-const head = (t, p) => `<div class="pagehead"><h1>${t}</h1><p>${p}</p></div>`;
+const toolsNav = (tab) => `<nav class="tool-nav" aria-label="Stock tools">
+  ${[
+    ['compare', 'Compare', 'compare'],
+    ['convert', 'Converter', 'calc'],
+    ['alerts', 'Price Alerts', 'bell'],
+    ['portfolio', 'Portfolio', 'portfolio'],
+  ]
+    .map(
+      ([id, label, symbol]) =>
+        `<a href="/${id}" ${tab === id ? 'aria-current="page"' : ''}>${icon(symbol)}${label}</a>`
+    )
+    .join('')}
+</nav>`;
+export { toolsNav };
 
-const convert = async (main, a) => {
-  const s = new URLSearchParams(location.search), from = a.byKey.get(s.get('from')) || a.byKey.get('NASDAQ:NVDA') || a.list[0], to = a.byKey.get(s.get('to')) || a.byKey.get('USD');
-  main.innerHTML = `<div class="wrap">${head('Converter', 'Convert between any two real stocks, or a stock and US dollars, at the latest live prices.')}<form class="form"><label>Amount<input class="f" id="amt" type="number" min="0" step="any" value="1" required></label>${pick('from', 'From', a.label(from))}${pick('to', 'To', a.label(to))}<button type="button" class="btn go" id="swap">Swap</button></form><div class="answer" role="status"></div><p class="mute" id="rate"></p></div>`;
-  const f = $('form', main), out = $('.answer', main), rate = $('#rate', main); a.suggest(f.from); a.suggest(f.to); f.onsubmit = e => e.preventDefault();
-  const show = v => v.toLocaleString('en-US', {maximumSignificantDigits: v >= 1000 ? 9 : 6});
+function convert(main, a, params, signal) {
+  const read = (k) => a.byTv.get(params.get(k));
+  const from = read('from') || a.byTv.get('NASDAQ:NVDA') || a.list[1] || a.list[0],
+    to = read('to') || a.byTv.get('USD');
+  main.innerHTML = `<div class="wrap tool-page">${toolsNav('convert')}
+    <header class="pagehead"><h1>Stock Price Converter</h1>
+    <p>Convert shares to US dollars or compare the value of two stocks.</p></header>
+    <div class="convert-layout"><section class="panel converter">
+      <form class="form"><label>Amount<input class="f" name="amt" id="amt" type="number" min="0" step="any" value="1" required></label>
+        <div class="convert-pair">${assetField('from', 'From', from)}<button class="iconbtn" title="Swap stocks" aria-label="Swap" type="button" id="swap">${icon('compare')}</button>
+          ${assetField('to', 'To', to)}</div></form>
+      <div class="conversion"><span class="mute" id="convert-amount"></span><div class="answer" role="status"></div><div class="mute" id="rate"></div></div>
+      <p class="note">Conversions use the latest available prices and exchange rates. Share prices may be delayed.</p>
+      </section>
+      <section class="panel popular"><h2>Popular conversions</h2>${a.list
+        .filter((r) => r.tv !== 'USD' && usdPrice(r) > 0)
+        .slice(0, 7)
+        .map(
+          (r) =>
+            `<button class="conversion-choice" data-tv="${esc(r.tv)}">${logo(r.logo, r.sym)}${esc(r.sym)} to USD <b>${price(usdPrice(r))}</b> ${icon('chev-right')}</button>`
+        )
+        .join('')}</section>
+    </div></div>`;
+  const form = $('form', main),
+    out = $('.answer', main),
+    rate = $('#rate', main),
+    label = $('#convert-amount', main);
+  const { from: src, to: dest, amt } = form.elements;
+  form.onsubmit = (e) => e.preventDefault();
+  a.suggest(src);
+  a.suggest(dest);
+  const show = (v) => v.toLocaleString('en-US', { maximumSignificantDigits: 9 });
+  let x, y;
+  const paint = () => {
+    if (signal.aborted) return;
+    label.textContent = out.textContent = rate.textContent = '';
+    if (!x || !y || !amt.value || +amt.value < 0) {
+      label.textContent = 'Choose two assets and enter a positive amount.';
+      return;
+    }
+    const u = usdPrice(x),
+      v = usdPrice(y);
+    if (!(u > 0) || !(v > 0)) {
+      label.textContent = 'Currency conversion is unavailable for this pair.';
+      return;
+    }
+    label.textContent = show(+amt.value) + ' ' + x.sym + ' =';
+    out.textContent = show((+amt.value * u) / v) + ' ' + y.sym;
+    rate.textContent = `1 ${x.sym} = ${show(u / v)} ${y.sym}`;
+  };
   const run = () => {
-    const x = a.read(f.from.value), y = a.read(f.to.value), n = +f.amt.value;
-    if (!x || !y || !y.usd || !(n >= 0) || f.amt.value === '') { out.textContent = 'Choose two stocks, or a stock and US dollars, and an amount'; rate.textContent = ''; return; }
-    out.textContent = `${show(n * x.usd / y.usd)} ${y.sym}`;
-    rate.textContent = `1 ${x.sym} is ${show(x.usd / y.usd)} ${y.sym}`;
-    history.replaceState(null, '', `/convert?from=${encodeURIComponent(x.key)}&to=${encodeURIComponent(y.key)}`);
+    x = a.read(src.value);
+    y = a.read(dest.value);
+    if (x && y) {
+      const next = `/convert?from=${encodeURIComponent(x.tv)}&to=${encodeURIComponent(y.tv)}`;
+      if (location.pathname + location.search !== next) history.replaceState(null, '', next);
+      watchPrices(a, [x.tv, y.tv], paint);
+    }
+    paint();
   };
-  f.oninput = run; $('#swap', main).onclick = () => { [f.from.value, f.to.value] = [f.to.value, f.from.value]; run(); }; run();
-};
+  form.oninput = run;
+  $('#swap', main).onclick = () => {
+    [src.value, dest.value] = [dest.value, src.value];
+    run();
+  };
+  $('.popular', main).onclick = (e) => {
+    const key = e.target.closest('[data-tv]')?.dataset.tv;
+    if (!key) return;
+    src.value = assetLabel(a.byTv.get(key));
+    dest.value = assetLabel(a.byTv.get('USD'));
+    run();
+  };
+  run();
+}
 
-const portfolio = async (main, a) => {
-  main.innerHTML = `<div class="wrap">${head('Portfolio', 'Add what you own. It stays in this browser and syncs with the mobile view.')}<form class="form">${pick('asset', 'Stock')}<label>Amount<input class="f" name="qty" type="number" min="0" step="any" required></label><label>Price you paid, each<input class="f" name="cost" type="number" min="0" step="any" placeholder="Optional"></label><button class="btn go">Add</button></form><div class="strip"></div><div id="list"></div><p class="note">Clearing your browser data erases this list.</p></div>`;
-  const f = $('form', main); a.suggest(f.asset);
-  const rows = () => store.get('cmc_portfolio').map(h => ({...h, a: a.byKey.get(h.tv)})).filter(h => h.a).map(h => {
-    const costUsd = h.cost == null ? null : toUsd(h.cost, h.a.cur);
-    return {...h, value: h.qty * h.a.usd, gain: costUsd == null ? null : h.qty * (h.a.usd - costUsd), costUsd};
+function alerts(main, a, params, signal) {
+  const prefill = params.get('stock'),
+    initial = a.byTv.get(prefill);
+  main.innerHTML = `<div class="wrap tool-page">
+    ${toolsNav('alerts')}<header class="pagehead"><h1>Price Alerts</h1>
+    <p>Check stock prices every minute while this site is open. Alerts are saved in this browser.</p></header>
+    <section class="panel alert-panel">
+      <form class="form">
+        ${assetField('asset', 'Stock', initial)}
+        <label>Condition<select class="f" name="direction"><option value="above">At or above</option><option value="below">At or below</option></select></label>
+        <label>Target price <span id="alert-cur"></span>
+          <input type="number" class="f" name="at" min="0" step="any" placeholder="Enter a price" required></label>
+        <button type="submit" class="btn go">Create alert</button>
+      </form>
+      <div class="alert-preview"></div>
+    </section>
+    <div class="alert-heading"><h2>My Alerts</h2><button type="button" id="cancel-edit" class="btn" hidden>Cancel edit</button>
+      ${window.Notification?.permission === 'default' ? `<button type="button" id="ask" class="btn">${icon('bell')}Enable browser notifications</button>` : ''}</div>
+    <div id="list"></div>
+    <p class="note">Alerts use prices in the stock’s trading currency. Quotes may be delayed. A triggered alert can be reactivated from this page.</p>
+    </div>`;
+  const form = $('form', main),
+    { asset, direction, at } = form.elements;
+  const preview = $('.alert-preview', main);
+  let edit;
+  a.suggest(asset);
+  const cols = [
+    {
+      label: 'Stock',
+      pin: true,
+      key: 'name',
+      val: (x) => x.r?.name || x.tv,
+      html: (x) => (x.r ? companyLink(x.r) : esc(x.tv)),
+    },
+    {
+      label: 'Condition',
+      key: 'dir',
+      val: (x) => x.dir,
+      html: (x) => (x.dir === 'above' ? 'At or above' : 'At or below'),
+    },
+    { label: 'Target', num: true, key: 'at', val: (x) => x.at, html: (x) => price(x.at, x.cur) },
+    {
+      label: 'Price',
+      num: true,
+      key: 'price',
+      val: (x) => x.r?.price,
+      html: (x) => (x.r ? livePrice(x.r) : '—'),
+    },
+    {
+      label: 'Status',
+      key: 'status',
+      val: (x) => x.hit || 0,
+      html: (x) =>
+        x.hit
+          ? `<span class="pill up" title="${esc(new Date(x.hit).toLocaleString())}">Reached ${ago(x.hit)}</span>`
+          : 'Watching',
+    },
+    {
+      label: 'Actions',
+      num: true,
+      html: (x) => `<div class="lot-buttons">
+      ${x.hit ? `<button type="button" class="btn" data-action="reset" data-id="${esc(x.id)}">Reactivate</button>` : ''}
+      <button type="button" class="btn" data-action="edit" data-id="${esc(x.id)}">Edit</button>
+      <button type="button" class="iconbtn" data-action="remove" data-id="${esc(x.id)}" aria-label="Remove ${esc(x.tv)} alert">${icon('trash')}</button></div>`,
+    },
+  ];
+  const t = table($('#list', main), {
+    caption: 'Price alerts',
+    rows: [],
+    cols,
+    empty: 'No alerts yet. Choose a stock and enter a target price above.',
   });
-  const t = table($('#list', main), {caption: 'Your holdings', rows: [], sort: 'value', desc: true, empty: 'Nothing here yet. Add your first holding above.', cols: [
-    {key: 'name', label: 'Stock', pin: true, val: r => r.a.name, html: r => who(r.a)},
-    {key: 'qty', label: 'Amount', num: true, val: r => r.qty, html: r => r.qty.toLocaleString('en-US', {maximumFractionDigits: 8})},
-    {label: 'Live Price', num: true, html: r => price(r.a.price, r.a.cur)},
-    {label: '24h', num: true, html: r => chg(r.a.chg)},
-    {key: 'value', label: 'Value (USD)', num: true, val: r => r.value, html: r => `<b>${price(r.value, 'USD')}</b>`},
-    {label: 'Paid, each', num: true, html: r => r.cost == null ? dash : price(r.cost, r.a.cur)},
-    {key: 'gain', label: 'Gain (USD)', num: true, val: r => r.gain, html: r => r.gain == null ? dash : `<span class="${r.gain >= 0 ? 'up' : 'down'}">${price(r.gain, 'USD')}</span>${r.costUsd ? ` ${chg((r.a.usd / r.costUsd - 1) * 100)}` : ''}`},
-    {label: '<span class="sr">Remove</span>', html: r => bin(r.id)},
-  ]});
-  const draw = () => {
-    const l = rows(), v = l.reduce((s, r) => s + r.value, 0), was = l.reduce((s, r) => s + r.value / (1 + (r.a.chg > -100 ? r.a.chg || 0 : 0) / 100), 0), known = l.filter(r => r.gain != null), g = known.reduce((s, r) => s + r.gain, 0);
-    $('.strip', main).innerHTML = l.length ? `<div>Total value<b>${price(v, 'USD')}</b></div><div>Change, 24h<b>${price(v - was, 'USD')}</b>${chg(was ? (v / was - 1) * 100 : 0)}</div><div>Total gain<b>${known.length ? price(g, 'USD') : '--'}</b></div><div>Holdings<b>${l.length}</b></div>` : '';
-    t.set(l, true);
+  function update() {
+    const r = a.read(asset.value);
+    $('#alert-cur', main).textContent = r ? '(' + r.cur + ')' : '';
+    preview.innerHTML = r
+      ? `${companyLink(r)} ${livePrice(r)} ${dayMove(r)}`
+      : 'Select a stock to see its latest price.';
+    watchPrices(a, [...store.get('alerts').map((x) => x.tv), r?.tv].filter(Boolean));
+  }
+  const clear = () => {
+    edit = null;
+    asset.value = '';
+    direction.value = 'above';
+    at.value = '';
+    $('#cancel-edit', main).hidden = true;
+    $('button[type=submit]', form).textContent = 'Create alert';
+    update();
   };
-  f.onsubmit = e => {
+  function draw() {
+    t.set(
+      store.get('alerts').map((x) => ({ ...x, r: a.byTv.get(x.tv) })),
+      true
+    );
+    update();
+  }
+  asset.addEventListener('input', update);
+  $('#cancel-edit', main).onclick = clear;
+  form.onsubmit = (e) => {
     e.preventDefault();
-    const x = a.read(f.asset.value), q = +f.qty.value;
-    if (!x || x.key === 'USD') return toast('No stock matches that');
-    if (!(q > 0)) return toast('Enter an amount above zero');
-    if (store.set('cmc_portfolio', [...store.get('cmc_portfolio'), {id: Date.now().toString(36), tv: x.key, qty: q, cost: f.cost.value === '' ? null : +f.cost.value}])) { f.reset(); draw(); toast(`Added ${x.name}`); }
+    const r = a.read(asset.value);
+    if (!r) return fieldError(asset, 'Choose a stock from the list.');
+    if (!(at.valueAsNumber > 0)) return fieldError(at, 'Enter a price above zero.');
+    const item = {
+      id: edit || Date.now().toString(36),
+      tv: r.tv,
+      sym: r.sym,
+      name: r.name,
+      ex: r.ex,
+      cur: r.cur,
+      dir: direction.value,
+      at: at.valueAsNumber,
+    };
+    const list = store.get('alerts');
+    if (store.set('alerts', edit ? list.map((x) => (x.id === edit ? item : x)) : [...list, item])) {
+      toast(edit ? 'Alert updated' : 'Alert added');
+      clear();
+      document.dispatchEvent(new Event('alerts'));
+    }
   };
-  $('#list', main).addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { store.set('cmc_portfolio', store.get('cmc_portfolio').filter(h => h.id !== b.dataset.del)); draw(); } });
-  draw();
-};
-
-const alerts = async (main, a, signal) => {
-  main.innerHTML = `<div class="wrap">${head('Price alerts', 'StockBoard checks these every minute while a tab is open. Saved in this browser.')}<form class="form">${pick('asset', 'Stock')}<label>When the price is<select class="f" name="dir"><option value="above">Above</option><option value="below">Below</option></select></label><label>Target price<input class="f" name="at" type="number" min="0" step="any" required></label><button class="btn go">Add alert</button></form>${window.Notification?.permission === 'default' ? '<p><button type="button" class="btn" id="ask">Allow desktop notifications</button></p>' : ''}<div id="list"></div></div>`;
-  const f = $('form', main); a.suggest(f.asset);
-  f.asset.addEventListener('change', () => { const x = a.read(f.asset.value); if (x && !f.at.value) f.at.value = +x.price.toPrecision(6); });
-  const t = table($('#list', main), {caption: 'Your alerts', rows: [], empty: 'No alerts yet.', cols: [
-    {label: 'Stock', pin: true, html: r => who(r.a)},
-    {label: 'Alert when', html: r => `${r.dir} ${price(r.at, r.a.cur)}`},
-    {label: 'Live price', num: true, html: r => price(r.a.price, r.a.cur)},
-    {label: 'Status', html: r => r.hit ? `Reached ${ago(r.hit)}` : 'Waiting'},
-    {label: '<span class="sr">Remove</span>', html: r => bin(r.id)},
-  ]});
-  const draw = () => t.set(store.get('alerts').map(x => ({...x, a: a.byKey.get(x.tv)})).filter(x => x.a), true);
-  f.onsubmit = e => {
-    e.preventDefault();
-    const x = a.read(f.asset.value);
-    if (!x || x.key === 'USD') return toast('No stock matches that');
-    if (!(+f.at.value > 0)) return toast('Enter a price above zero');
-    if (store.set('alerts', [...store.get('alerts'), {id: Date.now().toString(36), tv: x.key, sym: x.sym, name: x.name, ex: x.ex, cur: x.cur, dir: f.dir.value, at: +f.at.value}])) { f.reset(); draw(); toast('Alert added'); }
+  $('#list', main).onclick = (e) => {
+    const b = e.target.closest('[data-action]');
+    if (!b) return;
+    const { action, id } = b.dataset,
+      list = store.get('alerts'),
+      item = list.find((x) => x.id === id);
+    if (!item) return draw();
+    if (action === 'edit') {
+      edit = id;
+      const r = a.byTv.get(item.tv);
+      asset.value = r ? assetLabel(r) : item.tv;
+      direction.value = item.dir;
+      at.value = item.at;
+      $('button[type=submit]', form).textContent = 'Update alert';
+      $('#cancel-edit', main).hidden = false;
+      update();
+      at.focus();
+      at.select();
+    } else if (action === 'reset') {
+      delete item.hit;
+      delete item.seen;
+      store.set('alerts', list);
+      document.dispatchEvent(new Event('alerts'));
+    } else {
+      const d = modal(
+        'Remove alert',
+        `<p>Remove the alert for <b>${esc(item.tv)}</b> at ${price(item.at, item.cur)}?</p>`,
+        '<button type="button" data-close>Cancel</button><button type="submit" class="primary">Remove</button>',
+        'small-modal'
+      );
+      $('form', d).onsubmit = (event) => {
+        event.preventDefault();
+        if (
+          store.set(
+            'alerts',
+            store.get('alerts').filter((x) => x.id !== id)
+          )
+        ) {
+          if (edit === id) clear();
+          d.close();
+          document.dispatchEvent(new Event('alerts'));
+        }
+      };
+    }
   };
-  $('#list', main).addEventListener('click', e => { const b = e.target.closest('[data-del]'); if (b) { store.set('alerts', store.get('alerts').filter(h => h.id !== b.dataset.del)); draw(); } });
-  $('#ask', main)?.addEventListener('click', async e => { await Notification.requestPermission(); e.target.remove(); });
-  document.addEventListener('alerts', draw, {signal});
+  $('#ask', main)?.addEventListener('click', async (e) => {
+    const button = e.currentTarget;
+    try {
+      const status = await Notification.requestPermission();
+      if (status !== 'default') button.remove();
+      toast(
+        status === 'granted' ? 'Browser notifications enabled' : 'Alerts will still appear on this page.'
+      );
+    } catch {
+      toast('Browser notifications are unavailable.');
+    }
+  });
+  document.addEventListener('alerts', draw, { signal });
+  window.addEventListener(
+    'storage',
+    (e) => {
+      if (e.key === 'alerts') draw();
+    },
+    { signal }
+  );
   draw();
-};
+  if (initial) at.focus();
+}
 
-export default async function (main, {tab}, signal) {
-  const map = {convert, portfolio, alerts};
-  const fn = map[tab] || convert;
-  document.title = ({convert: 'Converter', portfolio: 'Portfolio', alerts: 'Price alerts'}[tab] || 'Converter') + ' | StockBoard';
-  const a = await assets();
-  if (!signal.aborted) await fn(main, a, signal);
+export default async function yours(main, { tab }, signal) {
+  const params = new URLSearchParams(location.search);
+  const isAlert = tab === 'alerts';
+  document.title = (isAlert ? 'Stock Price Alerts' : 'Stock Price Converter') + ' | StockMarketCap';
+  const ids = isAlert
+    ? [params.get('stock'), ...store.get('alerts').map((x) => x.tv)]
+    : [params.get('from'), params.get('to')];
+  const a = await assets(ids, !isAlert);
+  if (signal.aborted) return;
+  if (isAlert) alerts(main, a, params, signal);
+  else convert(main, a, params, signal);
 }

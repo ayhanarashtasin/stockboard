@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 308" fill="none">
+  <defs>
+    <linearGradient id="a" x2="0" y2="1">
+      <stop stop-color="#bac6da"/><stop offset=".8" stop-color="#d2dbe9"/><stop offset="1" stop-color="#d2dbe9" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="b" x2="0" y2="1">
+      <stop stop-color="#9fadc7"/><stop offset=".8" stop-color="#bdc8db"/><stop offset="1" stop-color="#bdc8db" stop-opacity="0"/>
+    </linearGradient>
+    <g id="bar">
+      <path d="M0 12 37 0 78 12 41 25Z" fill="#e0e7f2"/>
+      <path d="M0 12 41 25V248H0Z" fill="url(#a)"/>
+      <path d="M41 25 78 12V248H41Z" fill="url(#b)"/>
+    </g>
+  </defs>
+  <g opacity=".8">
+    <use href="#bar" transform="translate(28 158)scale(.83 .6)"/>
+    <use href="#bar" transform="translate(111 101)scale(1.08 .83)"/>
+    <use href="#bar" transform="translate(195 143)scale(.84 .66)"/>
+    <use href="#bar" transform="translate(272 69)scale(1.1 .96)"/>
+    <use href="#bar" transform="translate(356 110)scale(1 .79)"/>
+    <use href="#bar" transform="translate(78 186)scale(.77 .49)"/>
+    <use href="#bar" transform="translate(261 182)scale(1 .51)"/>
+    <path d="m152 189 58-62 26 9 51-66 23 6 60-62 13 10-70 74-21-6-52 67-25-11-52 56Z" fill="#a8b6cf"/>
+    <path d="m154 184 54-64 26 9 51-66 23 6 60-62 13 10-70 74-21-6-52 67-25-11-52 56Z" fill="#e2e8f2"/>
+    <path d="m344 11 50-10-8 47-13-25Z" fill="#b0bed6"/>
+    <path d="M115 29q4-14 17-11l66 14q12 3 12 14v46q-2 10-13 8l-13-3 1 17-21-21-39-8q-10-3-10-15Z" fill="#b5c2d9"/>
+    <path d="M136 65V52m16 17V44m16 28V56m16 20V47" stroke="#fff" stroke-width="7" stroke-linecap="round"/>
+    <path d="M28 138V88l35-14 38 9v65l-27-7v-26l-20 6v27Z" fill="#9dacc6"/>
+    <path d="M28 138V88l35-14v70l-15 5v-31l-9 4v23Z" fill="#d9e0ee"/>
+    <circle cx="418" cy="60" r="13" fill="#ccd6e5"/>
+    <circle cx="242" cy="45" r="7" fill="#adb9d1"/>
+    <circle cx="48" cy="43" r="9" fill="#d3daea"/>
+    <circle cx="433" cy="170" r="7" fill="#bcc8dc"/>
+  </g>
+</svg>

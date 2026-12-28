@@ -117,7 +117,8 @@ class Handler(BaseHTTPRequestHandler):
         elif len(parts) == 1:
             if head == "board":
                 b = mk.BOARD
-                return self._json({"rows": b.slim_rows(), "updated": b.updated, "complete": b.complete, "fx": b.fx})
+                rows = b.slim_rows(desktop=q.get("view") == "desktop")
+                return self._json({"rows": rows, "updated": b.updated, "complete": b.complete, "fx": b.fx})
             if head == "summary":
                 return self._json(mk.summary())
             if head == "news":
@@ -126,7 +127,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"rows": mk.search(q.get("q", ""))})
             if head == "sparklines":
                 syms = [urllib.parse.unquote(x).strip().upper() for x in q.get("s", "").split(",") if ":" in x]
-                return self._json({"items": mk.SPARKS.get_many(syms)})
+                sparks = mk.DESKTOP_SPARKS if q.get("view") == "desktop" else mk.SPARKS
+                return self._json({"items": sparks.get_many(syms)})
             if head == "health":
                 # 503 with no stocks, so Render never reports an empty app as healthy.
                 return self._json({

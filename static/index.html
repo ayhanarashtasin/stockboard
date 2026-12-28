@@ -20,7 +20,11 @@
         document.querySelector('meta[name="color-scheme"]').content = t;
       }
     } else {
-      document.querySelector('meta[name="color-scheme"]').content = localStorage.getItem('color-scheme') || 'light dark';
+      var desktopTheme = localStorage.getItem('color-scheme');
+      if (desktopTheme === 'light' || desktopTheme === 'dark') {
+        document.documentElement.dataset.theme = desktopTheme;
+        document.querySelector('meta[name="color-scheme"]').content = desktopTheme;
+      }
     }
   } catch (e) {}
   var icon = document.createElement('link');
@@ -60,32 +64,12 @@
   } else {
     document.body.innerHTML =
       '<a class="skip" href="#main">Skip to content</a>' +
-      '<div class="rail" id="rail"><a class="brand" href="/"><img src="/desktop/favicon.svg" alt="" width="28" height="28"><span>StockBoard</span></a>' +
-        '<nav class="menu" aria-label="Main">' +
-          '<a href="/">Today</a>' +
-          '<h2>Stocks</h2>' +
-          '<a href="/stocks">All stocks</a>' +
-          '<a href="/gainers">Gainers</a>' +
-          '<a href="/losers">Losers</a>' +
-          '<a href="/active">Most active</a>' +
-          '<a href="/heatmap">Heatmap</a>' +
-          '<h2>Yours</h2>' +
-          '<a href="/watchlist">Watchlist</a>' +
-          '<a href="/portfolio">Portfolio</a>' +
-          '<a href="/alerts">Price alerts</a>' +
-          '<a href="/compare">Compare</a>' +
-          '<a href="/convert">Converter</a>' +
-        '</nav></div>' +
-      '<header class="top"><div class="tools">' +
-        '<button type="button" class="iconbtn" id="menu-btn" aria-expanded="false" aria-controls="rail"><svg class="i"><use href="/desktop/icons.svg#menu"/></svg><span class="sr">Menu</span></button>' +
-        '<button type="button" class="searchbtn" id="open-search"><svg class="i"><use href="/desktop/icons.svg#search"/></svg><span>Find a stock</span><kbd>/</kbd></button>' +
-        '<button type="button" class="iconbtn" id="theme"><svg class="i"><use href="/desktop/icons.svg#theme"/></svg><span class="sr">Switch between light and dark</span></button>' +
-      '</div></header>' +
+      '<header class="top" id="appbar"></header>' +
       '<main id="main" tabindex="-1"></main>' +
       '<footer class="bar" id="bar"></footer>' +
       '<dialog id="search" closedby="any" aria-label="Search stocks">' +
         '<div class="sbox"><svg class="i"><use href="/desktop/icons.svg#search"/></svg>' +
-          '<input id="search-q" type="search" placeholder="Search by name or symbol" autocomplete="off" aria-label="Search by name or symbol" aria-controls="search-r">' +
+          '<input id="search-q" type="search" placeholder="Search stocks and exchanges" autocomplete="off" aria-label="Search by name or symbol" aria-controls="search-r">' +
           '<button type="button" class="iconbtn" id="close-search"><svg class="i"><use href="/desktop/icons.svg#x"/></svg><span class="sr">Close search</span></button></div>' +
         '<div id="search-r" class="sres"></div>' +
       '</dialog>' +

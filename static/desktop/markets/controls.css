@@ -1,0 +1,407 @@
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog {
+  border: 0;
+  border-radius: 16px;
+  background: var(--card);
+  color: var(--text);
+  padding: 0;
+  margin: auto;
+  box-shadow: var(--elevated);
+}
+dialog[open] {
+  animation: appear 0.2s ease-out;
+}
+dialog::backdrop {
+  background: var(--scrim);
+  animation: scrim 0.16s ease-out;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+}
+@keyframes scrim {
+  from {
+    opacity: 0;
+  }
+}
+.market-modal {
+  width: min(650px, 92vw);
+  max-height: 92vh;
+}
+.market-modal form {
+  display: flex;
+  flex-direction: column;
+  max-height: 92vh;
+}
+.market-modal header,
+.market-modal footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex: none;
+  padding: 30px 32px 16px;
+}
+.market-modal header h2 {
+  font-size: 20px;
+  font-weight: 700;
+}
+.market-modal header button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border-radius: 6px;
+}
+.market-modal header .i {
+  width: 24px;
+  height: 24px;
+}
+.market-modal header button:hover {
+  background: var(--soft);
+}
+.market-modal footer {
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  padding: 16px 32px 24px;
+  font-weight: 600;
+}
+.market-modal footer .primary {
+  height: 40px;
+  padding: 0 24px;
+  font-size: 14px;
+}
+.market-modal .reset {
+  margin-right: auto;
+  color: var(--blue);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.modal-body {
+  padding: 0 32px 28px;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.market-modal select,
+.market-modal input:not([type='checkbox']),
+.market-popup input {
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  border: 0;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 0 12px;
+  background: var(--soft);
+  color: var(--text);
+}
+.market-modal select {
+  cursor: pointer;
+}
+.market-modal option {
+  background: var(--card);
+  color: var(--text);
+}
+.form-line {
+  display: grid;
+  grid-template-columns: 38% 1fr;
+  align-items: center;
+  gap: 0;
+  font-size: 12px;
+  color: var(--mute);
+  font-weight: 600;
+}
+.form-line + .form-line {
+  margin-top: 16px;
+}
+.endpoints {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 5px;
+  color: var(--faint);
+}
+.value-box {
+  position: relative;
+}
+.value-box > span {
+  position: absolute;
+  right: 10px;
+  top: 7px;
+  color: var(--text);
+  pointer-events: none;
+}
+.value-box input[type='number'] {
+  padding-right: 24px;
+  appearance: textfield;
+}
+.value-box input::-webkit-inner-spin-button,
+.value-box input::-webkit-outer-spin-button {
+  appearance: none;
+}
+.liquid-check {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.liquid-check input {
+  accent-color: var(--btn);
+}
+.choose-columns {
+  width: min(800px, 94vw);
+}
+.choose-columns header {
+  padding-bottom: 6px;
+}
+.choose-columns header h2 {
+  font-size: 16px;
+}
+.choose-columns header b {
+  background: var(--soft);
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  margin: 0 3px;
+}
+.choose-columns p {
+  color: var(--mute);
+  font-weight: 600;
+  margin-bottom: 24px;
+}
+.layout-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.layout-actions select,
+.layout-actions button {
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--soft);
+  height: 40px;
+  width: 142px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.order-list {
+  background: var(--soft);
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px;
+  border-radius: 8px;
+  margin: 16px 0 20px;
+  min-height: 44px;
+}
+.order-list button,
+.metric-list button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  border-radius: 16px;
+  padding: 0 10px 0 6px;
+  background: var(--card);
+  font-weight: 600;
+  font-size: 11px;
+}
+.order-list button {
+  cursor: grab;
+}
+.order-list b {
+  border-radius: 50%;
+  background: var(--soft);
+  width: 18px;
+  line-height: 18px;
+  font-weight: 700;
+}
+.order-list .i {
+  width: 14px;
+  height: 14px;
+  color: var(--faint);
+}
+.metric-list > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 12px 6px;
+  gap: 24px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--mute);
+}
+.metric-list > div + div {
+  border-top: 1px solid var(--line);
+}
+.metric-list > div > span {
+  width: 132px;
+  flex: none;
+}
+.metric-list section {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 8px;
+}
+.metric-list button {
+  padding: 0 12px;
+  height: 32px;
+  font-size: 12px;
+  background: var(--soft);
+  color: var(--text);
+}
+.metric-list button:hover {
+  color: var(--blue);
+}
+.metric-list button[aria-pressed='true'] {
+  background: var(--bluebg);
+  color: var(--blue);
+}
+.metric-list i {
+  display: none;
+  border-radius: 50%;
+  background: var(--btn);
+  color: white;
+}
+.metric-list .i {
+  width: 15px;
+  height: 15px;
+}
+.metric-list [aria-pressed='true'] i {
+  display: flex;
+}
+.small-modal {
+  width: 460px;
+}
+.small-modal label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.small-modal input:not([type='checkbox']) {
+  height: 42px;
+  margin-top: 6px;
+  font-size: 14px;
+}
+.pick-results {
+  min-height: 120px;
+  height: min(44vh, 410px);
+  overflow: auto;
+  margin-top: 12px;
+}
+.pick-results button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  text-align: left;
+}
+.pick-results button:hover {
+  background: var(--surface);
+}
+.pick-results span:not(.logo) {
+  color: var(--mute);
+  font-size: 12px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.pick-results .i {
+  margin-left: auto;
+  color: var(--blue);
+}
+.market-popup {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 8px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: var(--elevated);
+  min-width: 180px;
+  max-height: min(56vh, 410px);
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+}
+.market-popup :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 550;
+  white-space: nowrap;
+  border-radius: 8px;
+}
+.market-popup :is(a, button):hover {
+  background: var(--surface);
+  color: var(--blue);
+}
+.market-popup .i {
+  color: var(--mute);
+  width: 16px;
+  height: 16px;
+}
+.market-popup input {
+  position: sticky;
+  top: 0;
+}
+.filter-modal form {
+  max-height: min(660px, 90vh);
+}
+.choose-columns form {
+  max-height: 80vh;
+}
+.choose-columns header {
+  padding-top: 36px;
+}
+.choose-columns header button {
+  color: var(--mute);
+}
+.choose-columns p {
+  font-size: 15px;
+  font-weight: 650;
+}
+.choose-columns .layout-actions button {
+  width: 112px;
+}
+.choose-columns .metric-list > div {
+  padding-block: 10px;
+}
+.filter-modal .modal-body,
+.choose-columns .modal-body {
+  scrollbar-color: var(--line2) transparent;
+}
+@media (max-height: 790px) {
+  .choose-columns header,
+  .filter-modal header {
+    padding-top: 20px;
+  }
+  .choose-columns p {
+    margin-bottom: 12px;
+  }
+  .choose-columns .order-list {
+    margin: 12px 0;
+  }
+  .market-modal footer {
+    padding-block: 12px 16px;
+  }
+}
