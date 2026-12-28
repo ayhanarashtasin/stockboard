@@ -157,7 +157,7 @@ export function emptyWatch(host, b, signal) {
       )
       .join('')}</div><button data-pick>Find more stocks</button></div>`;
   $('[data-pick]', host).onclick = () => pickStocks(b);
-  loadSparklines(
+  void loadSparklines(
     rows.map((r) => r.tv),
     (tv, points) => {
       const slot = $(`[data-tv="${CSS.escape(tv)}"]`, host);

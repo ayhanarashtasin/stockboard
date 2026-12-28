@@ -741,7 +741,7 @@ a.stat-block:hover {
   height: 16px;
   background: #2673da;
   border-radius: 50%;
-  font: 800 10px/1 Inter;
+  font: 800 10px/1 Inter, sans-serif;
   color: #fff;
   letter-spacing: -0.5px;
 }

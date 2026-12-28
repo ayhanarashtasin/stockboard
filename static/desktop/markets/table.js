@@ -193,7 +193,7 @@ export function mountTable(host, state, signal, onChange) {
         const slot = $(`[data-spark="${CSS.escape(tv)}"]`, host);
         if (slot) slot.innerHTML = sparkSvg(pts, r.chg7d ?? r.chg);
       };
-      loadSparklines([...currentRows.keys()], refresh, batch);
+      void loadSparklines([...currentRows.keys()], refresh, batch);
     }
     return visible;
   }

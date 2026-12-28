@@ -277,6 +277,6 @@ function footer() {
       snapshot();
     }
   };
-  update();
+  void update();
   setInterval(update, 60000);
 }

@@ -1,4 +1,4 @@
-import { $, esc, api, icon, short, chg, seg, onSeg, table, toast, download } from '../lib.js';
+import { $, esc, api, icon, short, chg, seg, onSeg, table, toast, download, failed } from '../lib.js';
 import { make, LineSeries, local, rising, rangeBars, periods } from '../chart.js';
 import { assets, assetLabel, watchPrices, usdPrice, livePrice, dayMove, companyLink } from './assets.js';
 import { toolsNav } from './yours.js';
@@ -43,6 +43,11 @@ export default async function compare(main, _, signal) {
     tip = $('.tip', main),
     save = $('#comparison-download', main);
   const append = $('#append', main);
+  function redraw() {
+    draw().catch((error) => {
+      if (!signal.aborted) failed(cv, error, redraw);
+    });
+  }
   const addStock = () => {
     const r = a.read(add.value);
     if (!r) return toast('Select a company or enter its ticker.');
@@ -50,7 +55,7 @@ export default async function compare(main, _, signal) {
     if (picks.length >= max) return toast('You can compare up to ' + max + ' stocks.');
     picks.push(r);
     add.value = '';
-    draw();
+    redraw();
   };
   a.suggest(add);
   add.oninput = () => {
@@ -68,7 +73,7 @@ export default async function compare(main, _, signal) {
     const btn = e.target.closest('[data-x]');
     if (!btn) return;
     picks = picks.filter((r) => r.tv !== btn.dataset.x);
-    draw();
+    redraw();
   };
   save.onclick = () =>
     download(
@@ -78,7 +83,7 @@ export default async function compare(main, _, signal) {
     );
   onSeg(main, 'rng', (v) => {
     range = v;
-    draw();
+    redraw();
   });
   signal.addEventListener(
     'abort',

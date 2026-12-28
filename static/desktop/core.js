@@ -9,7 +9,7 @@ export const esc = (v) =>
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]
   );
 export const icon = (n, c = '') =>
-  `<svg class="i ${c}" aria-hidden="true"><use href="/desktop/icons.svg#${n}"/></svg>`;
+  `<svg class="i ${c}" aria-hidden="true"><use href="/desktop/icons.svg?v=2#${n}"/></svg>`;
 export const safeUrl = (u) => {
   try {
     const x = new URL(u);

@@ -370,7 +370,7 @@ export default async function portfolio(main, _, signal) {
       host.innerHTML = welcome(rows);
       const ids = rows.map((r) => r.tv);
       watchPrices(a, ids);
-      loadSparklines(
+      void loadSparklines(
         ids,
         (tv, pts) => {
           const slot = $(`[data-spark="${CSS.escape(tv)}"]`, host);
@@ -403,7 +403,7 @@ export default async function portfolio(main, _, signal) {
       onSeg(host, 'portfolio-view', (v) => {
         if (view !== v) {
           view = v;
-          renderView();
+          void renderView();
         }
       });
       grid = table($('#holdings', host), {
@@ -420,7 +420,7 @@ export default async function portfolio(main, _, signal) {
       schedule
     );
     refresh();
-    if (view === 'history') renderView();
+    if (view === 'history') void renderView();
     else $('.balance', host).dataset.view = view;
   }
   host.onclick = (e) => {

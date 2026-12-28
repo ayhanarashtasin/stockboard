@@ -271,7 +271,7 @@ export default async function stock(main, { tv: ident }, signal) {
       pin.style.left = position(+pin.dataset.low, +pin.dataset.high, d.price) + '%';
     update(t);
   });
-  loadNews($('#feed', main), d, signal);
+  void loadNews($('#feed', main), d, signal);
   board()
     .then((b) => {
       if (!signal.aborted) $('#related', main).innerHTML = related(b, d);

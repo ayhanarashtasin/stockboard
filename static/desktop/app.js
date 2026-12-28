@@ -79,7 +79,7 @@ async function show(restore = false) {
 export function go(url, replace = false) {
   if (!replace) history.replaceState({ scrollY, tableX: $('.rank-scroll', main)?.scrollLeft || 0 }, '');
   history[replace ? 'replaceState' : 'pushState'](null, '', url);
-  show();
+  void show();
 }
 document.addEventListener('click', (e) => {
   const a = e.target.closest('a[href^="/"]');
@@ -125,4 +125,4 @@ async function checkAlerts() {
 }
 setTimeout(checkAlerts, 5000);
 setInterval(checkAlerts, 60000);
-show();
+void show();

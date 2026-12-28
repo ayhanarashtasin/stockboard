@@ -13,6 +13,7 @@
   icon,
   watchlists,
   addRows,
+  toast,
 } from '../lib.js';
 import { options } from '../markets/ui.js';
 import { rankRows, baseSort } from '../markets/data.js';
@@ -225,12 +226,17 @@ export default async function heatmap(main, _, signal) {
     if (view === 'watchlist') await addRows(b, watchlists.active().items);
     if (!signal.aborted) refresh();
   }
+  function updateView() {
+    fill().catch(() => {
+      if (!signal.aborted) toast('Could not refresh the heatmap. Try again.');
+    });
+  }
   $('.map-tabs', page).onclick = (e) => {
     const btn = e.target.closest('[data-view]');
     if (!btn) return;
     view = btn.dataset.view;
     $$('[data-view]', page).forEach((x) => x.setAttribute('aria-pressed', btn === x));
-    fill();
+    updateView();
   };
   sector.onchange = refresh;
   $('#map-size', page).onchange = (e) => {
@@ -261,7 +267,7 @@ export default async function heatmap(main, _, signal) {
   document.addEventListener(
     'watchlist',
     () => {
-      if (view === 'watchlist') fill();
+      if (view === 'watchlist') updateView();
     },
     { signal }
   );

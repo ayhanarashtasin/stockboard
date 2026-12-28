@@ -51,6 +51,15 @@ export function setupSearch() {
     clearTimeout(timeout);
     pending?.abort();
   };
+  function message(text) {
+    const box = document.createElement('div');
+    box.className = 'msg';
+    box.textContent = text;
+    host.replaceChildren(box);
+    host.scrollTop = 0;
+    current = 0;
+    say(text);
+  }
   function paint(html, keep = false) {
     const focused = keep && $('a.on', host)?.getAttribute('href');
     const y = keep ? host.scrollTop : 0;
@@ -81,12 +90,13 @@ export function setupSearch() {
   async function find() {
     cancel();
     const own = generation;
-    const text = input.value.trim().toLowerCase();
+    const query = input.value.trim();
+    const text = query.toLowerCase();
     let b;
     try {
       b = await board();
     } catch (e) {
-      if (own === generation) paint(`<div class="msg">${esc(e.message)}</div>`);
+      if (own === generation) message(e.message);
       return;
     }
     if (own !== generation || !dialog.open) return;
@@ -109,14 +119,12 @@ export function setupSearch() {
     const render = (waiting = false, keep = false) => {
       const stocks = rows.length ? `<h3>Stocks</h3>${rows.map(quote).join('')}` : '';
       const searching = waiting ? '<p class="search-hint">Searching all stocks…</p>' : '';
-      paint(
-        categories
-          ? `<div class="query-groups">${categories}</div>${stocks}${searching}`
-          : stocks || searching
-            ? stocks + searching
-            : `<div class="msg">No stocks, exchanges or sectors match “${esc(input.value.trim())}”.</div>`,
-        keep
-      );
+      if (!categories && !stocks && !waiting) {
+        message(`No stocks, exchanges or sectors match “${query}”.`);
+        return;
+      }
+      const groups = categories ? `<div class="query-groups">${categories}</div>` : '';
+      paint(groups + stocks + searching, keep);
     };
     const remote = rows.length < 6 && text.length > 1;
     render(remote);
@@ -140,7 +148,7 @@ export function setupSearch() {
     host.innerHTML = '<div class="shine"></div>';
     dialog.showModal();
     input.focus();
-    find();
+    void find();
   };
   $('#open-search').onclick = open;
   $('#close-search').onclick = () => dialog.close();

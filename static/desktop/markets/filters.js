@@ -17,7 +17,8 @@ const quick = {
     ['Under $10M', '', 1e7],
   ],
 };
-export const unique = (rows, key) => [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort();
+export const unique = (rows, key) =>
+  [...new Set(rows.map((r) => r[key]).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en'));
 export const sizeOptions = [20, 50, 100];
 
 export function editFilters(rows, current, size, apply) {

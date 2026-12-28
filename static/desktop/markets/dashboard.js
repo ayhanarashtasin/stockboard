@@ -176,7 +176,7 @@ function stockStrip(main, rows, signal) {
     <span>${stockPrice(r)}${stockChange(r)}</span><span data-small="${esc(r.tv)}">${sparkSvg([], r.chg7d)}</span></a>`
     )
     .join('');
-  loadSparklines(
+  void loadSparklines(
     rows.map((r) => r.tv),
     (tv, pts) => {
       const el = $(`[data-small="${CSS.escape(tv)}"]`, strip);
@@ -306,13 +306,13 @@ async function indexPanel(main, params, signal) {
   };
   onSeg(host, 'view', (v) => {
     type = v;
-    draw();
+    void draw();
   });
   onSeg(host, 'period', (v) => {
     range = v;
-    draw();
+    void draw();
   });
-  draw();
+  await draw();
 }
 
 function charts(main, b, tab, params, signal) {
@@ -333,7 +333,7 @@ function charts(main, b, tab, params, signal) {
     indexPanel(main, params, signal).catch((e) => {
       if (!signal.aborted) failed($('.index-panel', main), e, refreshIndex);
     });
-  refreshIndex();
+  void refreshIndex();
 }
 function news(main, b, params, signal) {
   const watching = params.get('list') === 'watchlist';
@@ -419,9 +419,9 @@ function news(main, b, params, signal) {
   }
   query.oninput = draw;
   refresh.onclick = fetchNews;
-  fetchNews();
+  void fetchNews();
   const timer = setInterval(() => {
-    if (!document.hidden) fetchNews();
+    if (!document.hidden) void fetchNews();
   }, 180000);
   signal.addEventListener('abort', () => clearInterval(timer), { once: true });
   if (watching) document.addEventListener('watchlist', fetchNews, { signal });

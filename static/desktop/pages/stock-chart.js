@@ -125,11 +125,11 @@ export function stockChart(host, d, signal) {
         : seg('iv', intervals, interval);
     onSeg(host, 'rng', (v) => {
       range = v;
-      draw();
+      void draw();
     });
     onSeg(host, 'iv', (v) => {
       interval = v;
-      draw();
+      void draw();
     });
   };
   const idleTip = () => {
@@ -218,7 +218,7 @@ export function stockChart(host, d, signal) {
   onSeg(host, 'kind', (v) => {
     kind = v;
     controls();
-    draw();
+    void draw();
   });
   $('#log', host).onclick = (e) => {
     log = !log;
@@ -243,7 +243,7 @@ export function stockChart(host, d, signal) {
       if (key) {
         settings[key] = !settings[key];
         store.set('desktop-chart', settings);
-        draw();
+        void draw();
       } else if (target.hasAttribute('data-fit')) ch?.c.timeScale().fitContent();
       else if (target.hasAttribute('data-download'))
         download(
@@ -275,11 +275,11 @@ export function stockChart(host, d, signal) {
     { signal }
   );
   controls();
-  draw();
+  void draw();
   timer = setInterval(() => {
     if (document.hidden || kind !== 'line' || range !== '1D') return;
     const view = ch?.c.timeScale().getVisibleLogicalRange();
-    if (!view || view.to - view.from >= displayed.length - 2) draw(true);
+    if (!view || view.to - view.from >= displayed.length - 2) void draw(true);
   }, 120000);
   signal.addEventListener(
     'abort',
